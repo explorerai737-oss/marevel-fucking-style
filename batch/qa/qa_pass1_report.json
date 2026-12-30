@@ -1,0 +1,72 @@
+[
+  {
+    "slug": "02-thanos-celestial-coverup",
+    "passed": true,
+    "minPixelStd": 40.06,
+    "maxMotionDiff": 41.97,
+    "issues": []
+  },
+  {
+    "slug": "03-strange-rigged-endgame",
+    "passed": true,
+    "minPixelStd": 33.95,
+    "maxMotionDiff": 39.94,
+    "issues": []
+  },
+  {
+    "slug": "04-wanda-dragged-xmen",
+    "passed": true,
+    "minPixelStd": 32.7,
+    "maxMotionDiff": 36.81,
+    "issues": []
+  },
+  {
+    "slug": "05-deadpool-broke-tva",
+    "passed": true,
+    "minPixelStd": 41.8,
+    "maxMotionDiff": 45.06,
+    "issues": []
+  },
+  {
+    "slug": "06-spidey-cracked-venom",
+    "passed": true,
+    "minPixelStd": 37.92,
+    "maxMotionDiff": 44.61,
+    "issues": []
+  },
+  {
+    "slug": "07-ultron-doom-blueprint",
+    "passed": true,
+    "minPixelStd": 39.45,
+    "maxMotionDiff": 39.37,
+    "issues": []
+  },
+  {
+    "slug": "08-loki-easy-target",
+    "passed": true,
+    "minPixelStd": 38.88,
+    "maxMotionDiff": 41.92,
+    "issues": []
+  },
+  {
+    "slug": "09-hulk-nerfed-gauntlet",
+    "passed": true,
+    "minPixelStd": 34.41,
+    "maxMotionDiff": 38.45,
+    "issues": []
+  },
+  {
+    "slug": "10-thor-exposed-asgard",
+    "passed": true,
+    "minPixelStd": 37.49,
+    "maxMotionDiff": 46.67,
+    "issues": []
+  },
+  {
+    "slug": "11-cap-lied-soul-stone",
+    "passed": true,
+    "minPixelStd": 30.2,
+    "maxMotionDiff": 37.42,
+    "issues": []
+  }
+]

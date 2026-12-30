@@ -1,0 +1,154 @@
+/**
+ * Dual-Pass QA + 10-Episode Parallel Render Orchestrator.
+ * Modes:
+ *   node batch/render_all.mjs qa     -> readcheck + 6-act QA strips + overview grids (Pass 1)
+ *   node batch/render_all.mjs render -> render all 10 MP4s (CRF 20) + ffprobe & MP4 frame grids (Pass 2)
+ */
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { execFileSync } from "node:child_process";
+
+const mode = process.argv[2] || "qa";
+const repoRoot = "/home/antigravity/marevel-fucking-style";
+const batchDir = path.join(repoRoot, "batch");
+const runtimeDir = path.join(os.homedir(), ".local/skills-src/explainer-video");
+const projectDir = path.join(runtimeDir, "projects/marvel-batch");
+const videosDir = path.join(repoRoot, "videos");
+const qaDir = path.join(batchDir, "qa");
+const render4x = path.join(repoRoot, "render_4x.mjs");
+const manifest = JSON.parse(fs.readFileSync(path.join(batchDir, "episodes_manifest.json"), "utf-8"));
+
+fs.mkdirSync(projectDir, { recursive: true });
+fs.mkdirSync(videosDir, { recursive: true });
+fs.mkdirSync(qaDir, { recursive: true });
+
+// Stage engine files cleanly inside explainer-video runtime
+fs.copyFileSync(path.join(batchDir, "episode_engine.html"), path.join(projectDir, "index.html"));
+fs.copyFileSync(path.join(batchDir, "characters.js"), path.join(projectDir, "characters.js"));
+fs.copyFileSync(path.join(batchDir, "episodes_manifest.json"), path.join(projectDir, "episodes_manifest.json"));
+
+function makeGrid(strips, outPath) {
+  const inputs = strips.flatMap((p) => ["-i", p]);
+  const filter = strips.map((_, i) => `[${i}:v]scale=1080:192[v${i}]`).join(";") +
+    ";" + strips.map((_, i) => `[v${i}]`).join("") + `vstack=inputs=${strips.length}[out]`;
+  execFileSync("ffmpeg", ["-y", "-loglevel", "error", ...inputs, "-filter_complex", filter, "-map", "[out]", "-q:v", "3", outPath], { stdio: "inherit" });
+}
+
+if (mode === "qa") {
+  const strips = [];
+  const report = [];
+  for (const ep of manifest) {
+    const target = `projects/marvel-batch/index.html?ep=${ep.slug}`;
+    const c = ep.cues;
+    const times = [
+      (c.t_snap_hook + 0.5).toFixed(2),
+      ((c.t_act2 + c.t_act3) * 0.5).toFixed(2),
+      ((c.t_act3 + c.t_act4) * 0.5).toFixed(2),
+      (c.t_failed + 0.25).toFixed(2),
+      (c.t_act6 - 1.2).toFixed(2),
+      (c.t_board + 0.45).toFixed(2),
+    ].join(",");
+
+    // Run readcheck
+    const rcOut = execFileSync("node", ["core/render/readcheck.mjs", target, "--aspect", "9:16"], {
+      cwd: runtimeDir,
+      encoding: "utf-8",
+    });
+    const rc = JSON.parse(rcOut);
+    const stripPath = path.join(qaDir, `qa_${ep.slug}.jpg`);
+    execFileSync("node", [render4x, target, "--qa-strip", stripPath, String(c.duration), times], {
+      cwd: runtimeDir,
+      stdio: "inherit",
+    });
+    strips.push(stripPath);
+    report.push({
+      slug: ep.slug,
+      passed: rc.passed,
+      minPixelStd: rc.aspects["9:16"].minPixelStd,
+      maxMotionDiff: rc.aspects["9:16"].maxMotionDiff,
+      issues: rc.aspects["9:16"].issues,
+    });
+    console.log(`QA ${rc.passed ? "PASS" : "FAIL"}: ${ep.slug} (std=${rc.aspects["9:16"].minPixelStd}, diff=${rc.aspects["9:16"].maxMotionDiff})`);
+  }
+  makeGrid(strips.slice(0, 5), path.join(qaDir, "qa_grid_part1.jpg"));
+  makeGrid(strips.slice(5, 10), path.join(qaDir, "qa_grid_part2.jpg"));
+  fs.writeFileSync(path.join(qaDir, "qa_pass1_report.json"), JSON.stringify(report, null, 2));
+  console.log("Pass 1 QA complete. Grids written to batch/qa/qa_grid_part1.jpg and qa_grid_part2.jpg");
+} else if (mode === "render") {
+  const fromIdx = process.argv.includes("--from") ? Number(process.argv[process.argv.indexOf("--from") + 1]) : 0;
+  const toIdx = process.argv.includes("--to") ? Number(process.argv[process.argv.indexOf("--to") + 1]) : manifest.length;
+  const auditPath = path.join(qaDir, "render_audit_pass2.json");
+  const existing = fs.existsSync(auditPath) ? JSON.parse(fs.readFileSync(auditPath, "utf-8")) : [];
+  const bySlug = new Map(existing.map((r) => [r.slug, r]));
+
+  for (let i = fromIdx; i < Math.min(toIdx, manifest.length); i++) {
+    const ep = manifest[i];
+    const target = `projects/marvel-batch/index.html?ep=${ep.slug}`;
+    const outMp4 = path.join(videosDir, `${ep.slug}.mp4`);
+    console.log(`\n=== [${i + 1}/10] Rendering ${ep.slug} (${ep.cues.duration}s) ===`);
+    execFileSync("node", [render4x, target, ep.mix_aac, outMp4, String(ep.cues.duration), "20"], {
+      cwd: runtimeDir,
+      stdio: "inherit",
+    });
+
+    // Pass 2 Post-Render ffprobe Audit
+    const probeJson = execFileSync("ffprobe", [
+      "-v", "error",
+      "-show_entries", "format=duration,size,bit_rate:stream=codec_name,codec_type,width,height,r_frame_rate,pix_fmt,sample_rate,channels",
+      "-of", "json", outMp4,
+    ], { encoding: "utf-8" });
+    const probe = JSON.parse(probeJson);
+    const vSt = probe.streams.find((s) => s.codec_type === "video");
+    const aSt = probe.streams.find((s) => s.codec_type === "audio");
+    const dur = Number(probe.format.duration);
+    const sizeMb = Number((Number(probe.format.size) / (1024 * 1024)).toFixed(2));
+    const ok = vSt && aSt && vSt.width === 1080 && vSt.height === 1920 && vSt.r_frame_rate === "30/1" &&
+      vSt.pix_fmt === "yuv420p" && aSt.codec_name === "aac" && aSt.channels === 2 &&
+      Math.abs(dur - ep.cues.duration) <= 0.35 && sizeMb > 1 && sizeMb < 95;
+
+    // Extract 6-frame verification strip directly from encoded MP4
+    const c = ep.cues;
+    const fnums = [
+      c.t_snap_hook + 0.5,
+      (c.t_act2 + c.t_act3) * 0.5,
+      (c.t_act3 + c.t_act4) * 0.5,
+      c.t_failed + 0.25,
+      c.t_act6 - 1.2,
+      c.t_board + 0.45,
+    ].map((t) => Math.max(0, Math.min(Math.floor(dur * 30) - 2, Math.round(t * 30))));
+    const sel = fnums.map((n) => `eq(n\\,${n})`).join("+");
+    const stripOut = path.join(qaDir, `mp4_${ep.slug}.jpg`);
+    execFileSync("ffmpeg", [
+      "-y", "-loglevel", "error", "-i", outMp4,
+      "-vf", `select='${sel}',scale=360:640,tile=6x1:padding=4:color=0x05070C`,
+      "-vsync", "vfr", "-frames:v", "1", "-q:v", "3", stripOut,
+    ]);
+
+    bySlug.set(ep.slug, {
+      slug: ep.slug,
+      title: ep.title,
+      hero: ep.hero,
+      villain: ep.villain,
+      stamp: ep.stamp,
+      file: `videos/${ep.slug}.mp4`,
+      duration_sec: Number(dur.toFixed(2)),
+      size_mb: sizeMb,
+      width: vSt.width,
+      height: vSt.height,
+      fps: vSt.r_frame_rate,
+      pix_fmt: vSt.pix_fmt,
+      audio_lufs: ep.audio_audit.lufs,
+      voice_recall: ep.voice_audit.word_recall,
+      passed_audit: ok,
+    });
+    const ordered = manifest.map((m) => bySlug.get(m.slug)).filter(Boolean);
+    fs.writeFileSync(auditPath, JSON.stringify(ordered, null, 2));
+    console.log(`MP4 Audit #2 ${ok ? "PASS" : "FAIL"}: ${ep.slug} -> ${sizeMb} MB, ${dur.toFixed(2)}s, ${vSt.width}x${vSt.height}@${vSt.r_frame_rate}`);
+  }
+} else if (mode === "grids") {
+  const mp4Strips = manifest.map((ep) => path.join(qaDir, `mp4_${ep.slug}.jpg`));
+  makeGrid(mp4Strips.slice(0, 5), path.join(qaDir, "mp4_grid_part1.jpg"));
+  makeGrid(mp4Strips.slice(5, 10), path.join(qaDir, "mp4_grid_part2.jpg"));
+  console.log("Final MP4 grids written to batch/qa/mp4_grid_part1.jpg and mp4_grid_part2.jpg");
+}

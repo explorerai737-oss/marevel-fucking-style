@@ -40,7 +40,8 @@ if (isQaMode) {
 
   const resolved = resolveTargetUrl(targetHtml, "", REPO_ROOT);
   const srv = await startStaticServer({ rootDir: REPO_ROOT, extraMount: resolved.extraMount });
-  const url = `${srv.baseUrl}${resolved.urlPath}?aspect=9:16&capture=1`;
+  const extraQ = resolved.extraQuery ? `&${resolved.extraQuery}` : "";
+  const url = `${srv.baseUrl}${resolved.urlPath}?aspect=9:16&capture=1${extraQ}`;
   const browser = await launchHeadlessBrowser();
   const page = await browser.newPage({ viewport: { width: 1080, height: 1920 } });
   const errors = [];
@@ -80,14 +81,14 @@ if (isQaMode) {
     ],
     { stdio: "inherit" }
   );
-  // Keep individual Act frames inside _qa_frames_tmp? No, clean up after copying or let caller inspect strip + optional dir
   console.log(`QA strip written: ${outStrip}`);
   process.exit(errors.length ? 1 : 0);
 }
 
-const [, audioPath, outMp4, durArg] = args;
+const [, audioPath, outMp4, durArg, crfArg] = args;
 const FPS = 30;
 const DUR = Number(durArg || 41.8);
+const CRF = String(crfArg || 18);
 const TOTAL = Math.ceil(DUR * FPS);
 const WORKERS = 4;
 const absOut = path.resolve(outMp4);
@@ -99,10 +100,11 @@ fs.mkdirSync(framesDir, { recursive: true });
 const t0 = Date.now();
 const resolved = resolveTargetUrl(targetHtml, "", REPO_ROOT);
 const srv = await startStaticServer({ rootDir: REPO_ROOT, extraMount: resolved.extraMount });
-const url = `${srv.baseUrl}${resolved.urlPath}?aspect=9:16&capture=1`;
+const extraQ = resolved.extraQuery ? `&${resolved.extraQuery}` : "";
+const url = `${srv.baseUrl}${resolved.urlPath}?aspect=9:16&capture=1${extraQ}`;
 const chunk = Math.ceil(TOTAL / WORKERS);
 
-console.log(`Rendering ${TOTAL} frames (${DUR}s @ ${FPS}fps, 1080x1920) across ${WORKERS} workers...`);
+console.log(`Rendering ${TOTAL} frames (${DUR}s @ ${FPS}fps, 1080x1920, CRF ${CRF}) across ${WORKERS} workers...`);
 let completed = 0;
 
 await Promise.all(
@@ -125,7 +127,7 @@ await Promise.all(
         quality: 92,
       });
       completed++;
-      if (completed % 150 === 0 || completed === TOTAL) {
+      if (completed % 250 === 0 || completed === TOTAL) {
         const elapsed = ((Date.now() - t0) / 1000).toFixed(1);
         console.log(`Progress: ${completed}/${TOTAL} frames (${((completed / TOTAL) * 100).toFixed(1)}%) - ${elapsed}s`);
       }
@@ -150,7 +152,7 @@ execFileSync(
     "-i", absAudio,
     "-c:v", "libx264",
     "-preset", "medium",
-    "-crf", "18",
+    "-crf", CRF,
     "-pix_fmt", "yuv420p",
     "-c:a", "copy",
     "-shortest",

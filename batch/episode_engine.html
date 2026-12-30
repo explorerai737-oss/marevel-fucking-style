@@ -1,0 +1,611 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Marvel 3D Unfiltered Shorts Engine</title>
+  <script type="importmap">
+    { "imports": { "three": "/node_modules/three/build/three.module.js" } }
+  </script>
+</head>
+<body>
+<script type="module">
+import * as THREE from "three";
+import { ExplainerStage } from "/core/runtime/stage.js";
+import { clamp, lerp, smoothstep, Easing, createRng, TAU } from "/core/runtime/motion.js";
+import { createPhysicalWorld } from "/core/runtime/physical-world.js";
+import { buildCharacter } from "./characters.js";
+
+const params = new URLSearchParams(window.location.search);
+const epSlug = params.get("ep");
+
+const manifestResp = await fetch("./episodes_manifest.json");
+const manifest = await manifestResp.json();
+const EP = manifest.find((x) => x.slug === epSlug) || manifest[0];
+const CUES = EP.cues;
+const WORDS = EP.words;
+document.title = EP.title;
+
+const HERO_KW = new Set((EP.keywordsHero || []).map((w) => w.toUpperCase()));
+const VILLAIN_KW = new Set((EP.keywordsVillain || []).map((w) => w.toUpperCase()));
+
+function buildPhrases(words) {
+  const phrases = [];
+  let cur = [];
+  for (let i = 0; i < words.length; i++) {
+    const w = words[i];
+    const prev = cur[cur.length - 1];
+    const curTextLen = cur.map((x) => x.w).join(" ").length;
+    const gap = prev ? w.s - prev.e : 0;
+    const prevEndsPunct = prev && /[.,!?;:]$/.test(prev.w);
+    if (cur.length > 0 && (prevEndsPunct || gap > 0.32 || cur.length >= 4 || curTextLen + w.w.length + 1 > 23)) {
+      phrases.push({
+        start: cur[0].s,
+        end: Math.max(cur[cur.length - 1].e + 0.14, cur[0].s + 0.35),
+        words: cur,
+      });
+      cur = [];
+    }
+    cur.push(w);
+  }
+  if (cur.length) {
+    phrases.push({
+      start: cur[0].s,
+      end: Math.min(CUES.duration, cur[cur.length - 1].e + 0.9),
+      words: cur,
+    });
+  }
+  for (let i = 0; i < phrases.length - 1; i++) {
+    if (phrases[i + 1].start - phrases[i].end < 0.18 || phrases[i].end > phrases[i + 1].start) {
+      phrases[i].end = phrases[i + 1].start;
+    }
+  }
+  return phrases;
+}
+const SUB_PHRASES = buildPhrases(WORDS);
+
+function classifyWordColor(raw) {
+  const clean = raw.toUpperCase().replace(/[^A-Z]/g, "");
+  if (["FUCKING", "SHIT", "DAMN", "GODDAMN", "FAILED", "COVERUP", "RIGGED", "DELETED", "BROKEN", "LEAKED", "TRAPPED", "NERFED", "EXPOSED", "LIED", "FUCK"].includes(clean)) {
+    return { fill: "#FF4757", glow: "rgba(255, 71, 87, 0.85)" };
+  }
+  if (VILLAIN_KW.has(clean) || ["DOOM", "DOOMS", "EMERALD", "MULTIVERSE", "VOID"].includes(clean)) {
+    return { fill: "#58FFAA", glow: "rgba(88, 255, 170, 0.82)" };
+  }
+  if (HERO_KW.has(clean) || ["TONY", "TONYS", "SNAP", "SNAPPED", "INFINITY", "STONES", "ENDGAME", "BOARD", "SACRED"].includes(clean)) {
+    return { fill: "#FFE278", glow: "rgba(255, 226, 120, 0.85)" };
+  }
+  return { fill: "#FFFFFF", glow: "rgba(255, 255, 255, 0.45)" };
+}
+
+const ACTS = [
+  { id: 1, label: "ACT 1 · THE HOOK", accent: EP.accentHero, start: 0, end: CUES.t_act2 },
+  { id: 2, label: "ACT 2 · THE TWIST", accent: EP.accentVillain, start: CUES.t_act2, end: CUES.t_act3 },
+  { id: 3, label: "ACT 3 · FRACTURE", accent: "#C084FC", start: CUES.t_act3, end: CUES.t_act4 },
+  { id: 4, label: `ACT 4 · ${EP.stamp}`, accent: "#FF4757", start: CUES.t_act4, end: CUES.t_act5 },
+  { id: 5, label: "ACT 5 · THE SHIFT", accent: EP.accentHero, start: CUES.t_act5, end: CUES.t_act6 },
+  { id: 6, label: "ACT 6 · CHECKMATE", accent: EP.accentVillain, start: CUES.t_act6, end: CUES.duration },
+];
+
+const stage = new ExplainerStage({
+  id: EP.slug,
+  title: EP.title,
+  duration: CUES.duration,
+  fps: 30,
+  aspect: "9:16",
+  bg: "#070912",
+  chapters: ACTS.map((a) => ({ title: a.label, start: a.start, end: a.end })),
+});
+
+const world = createPhysicalWorld("noir-maquette", {
+  floor: false,
+  fov: 48,
+  shadowSpan: 14,
+  exposure: 1.06,
+  fogDensity: 0.012,
+});
+const { renderer, scene, camera, sun, hemi, rim } = world;
+renderer.setClearColor(0x000000, 0);
+
+const stdMat = (color, metalness = 0.2, roughness = 0.5, extra = {}) =>
+  new THREE.MeshStandardMaterial({ color, metalness, roughness, ...extra });
+const basic = (color, extra = {}) => new THREE.MeshBasicMaterial({ color, ...extra });
+const rng = createRng(EP.slug);
+
+// Global Starfield
+const starCount = 620;
+const starPos = new Float32Array(starCount * 3);
+const starCol = new Float32Array(starCount * 3);
+const pal = [new THREE.Color("#FFFFFF"), new THREE.Color(EP.accentHero), new THREE.Color(EP.accentVillain), new THREE.Color("#C084FC")];
+for (let i = 0; i < starCount; i++) {
+  const rad = 16 + rng() * 34;
+  const th = rng() * TAU;
+  const ph = Math.acos(2 * rng() - 1);
+  starPos[i * 3] = rad * Math.sin(ph) * Math.cos(th);
+  starPos[i * 3 + 1] = rad * Math.cos(ph) * 0.85 + 1.5;
+  starPos[i * 3 + 2] = rad * Math.sin(ph) * Math.sin(th) - 2;
+  const c = pal[Math.floor(rng() * pal.length)];
+  starCol[i * 3] = c.r; starCol[i * 3 + 1] = c.g; starCol[i * 3 + 2] = c.b;
+}
+const sGeo = new THREE.BufferGeometry();
+sGeo.setAttribute("position", new THREE.BufferAttribute(starPos, 3));
+sGeo.setAttribute("color", new THREE.BufferAttribute(starCol, 3));
+const starField = new THREE.Points(sGeo, new THREE.PointsMaterial({ size: 0.24, vertexColors: true, transparent: true, opacity: 0.88 }));
+scene.add(starField);
+
+// === ACT 1: Hero Hook ===
+const act1 = new THREE.Group();
+const heroMesh = buildCharacter(THREE, EP.hero);
+heroMesh.position.y = 0.25;
+act1.add(heroMesh);
+const plinth = new THREE.Mesh(new THREE.CylinderGeometry(2.3, 2.65, 0.42, 36), stdMat("#141926", 0.72, 0.32));
+plinth.position.y = 0.04; act1.add(plinth);
+const plinthRing = new THREE.Mesh(new THREE.TorusGeometry(2.34, 0.055, 12, 48), basic(EP.accentHero));
+plinthRing.rotation.x = Math.PI / 2; plinthRing.position.y = 0.24; act1.add(plinthRing);
+const hudRings = [];
+for (let i = 0; i < 3; i++) {
+  const hr = new THREE.Mesh(new THREE.TorusGeometry(2.65 + i * 0.72, 0.025, 8, 64), basic(i === 1 ? EP.accentVillain : EP.accentHero, { transparent: true, opacity: 0.72 }));
+  hr.position.set(0, 2.1, -0.6); act1.add(hr); hudRings.push(hr);
+}
+const snapWave = new THREE.Mesh(
+  new THREE.TorusGeometry(0.55, 0.028, 14, 72),
+  basic(EP.accentHero, { transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending })
+);
+snapWave.position.set(0.85, 2.5, 0.4); act1.add(snapWave);
+const debris1 = [];
+for (let i = 0; i < 14; i++) {
+  const m = new THREE.Mesh(new THREE.OctahedronGeometry(0.12 + (i % 3) * 0.035, 0), stdMat(i % 2 === 0 ? EP.accentHero : EP.accentVillain, 0.6, 0.25));
+  act1.add(m);
+  debris1.push({ mesh: m, a0: (i / 14) * TAU, r: 2.8 + (i % 3) * 0.55, y0: 0.95 + (i % 5) * 0.65, spd: 0.4 + (i % 3) * 0.16 });
+}
+const act1Light = new THREE.PointLight(EP.accentHero, 18, 18); act1Light.position.set(2.2, 3.6, 3.2); act1.add(act1Light);
+const act1Fill = new THREE.PointLight(EP.accentVillain, 10, 14); act1Fill.position.set(-2.4, 1.8, 2.2); act1.add(act1Fill);
+scene.add(act1);
+
+// === ACT 2: Villain Reveal Hall ===
+const act2 = new THREE.Group();
+const villainHall = buildCharacter(THREE, EP.villain);
+villainHall.position.y = 0.35; act2.add(villainHall);
+const dais = new THREE.Mesh(new THREE.CylinderGeometry(2.5, 3.1, 0.45, 6), stdMat("#131B1A", 0.48, 0.62));
+dais.position.y = 0.12; act2.add(dais);
+const hallFloor = new THREE.Mesh(new THREE.CylinderGeometry(11, 11, 0.2, 32), stdMat("#0B1110", 0.3, 0.78));
+hallFloor.position.y = -0.1; act2.add(hallFloor);
+for (let i = 0; i < 2; i++) {
+  const rune = new THREE.Mesh(new THREE.TorusGeometry(2.8 + i * 1.4, 0.048, 10, 48), basic(i === 0 ? EP.accentVillain : EP.accentHero));
+  rune.rotation.x = Math.PI / 2; rune.position.y = 0.04 + i * 0.01; act2.add(rune);
+}
+for (let i = 0; i < 8; i++) {
+  const a = (i / 8) * TAU + Math.PI / 8;
+  const dist = 5.4;
+  const p = new THREE.Mesh(new THREE.CylinderGeometry(0.46, 0.56, 11, 8), stdMat("#1A2024", 0.22, 0.76));
+  p.position.set(Math.cos(a) * dist, 5.2, Math.sin(a) * dist); act2.add(p);
+  const strip = new THREE.Mesh(new THREE.BoxGeometry(0.08, 7.6, 0.08), basic(EP.accentVillain));
+  strip.position.set(Math.cos(a) * (dist - 0.52), 4.0, Math.sin(a) * (dist - 0.52));
+  strip.lookAt(0, 4.0, 0); act2.add(strip);
+}
+const crystals = [];
+for (let i = 0; i < 10; i++) {
+  const cr = new THREE.Mesh(
+    new THREE.OctahedronGeometry(0.25 + (i % 3) * 0.07, 0),
+    stdMat(EP.accentVillain, 0.35, 0.16, { emissive: new THREE.Color(EP.accentVillain), emissiveIntensity: 0.78, transparent: true, opacity: 0.9 })
+  );
+  cr.scale.set(0.65, 1.55, 0.65); act2.add(cr);
+  crystals.push({ mesh: cr, a0: (i / 10) * TAU, r: 2.7 + (i % 2) * 0.95, y0: 1.5 + (i % 3) * 0.95 });
+}
+const act2Light = new THREE.PointLight(EP.accentVillain, 20, 18); act2Light.position.set(0, 2.8, 3.0); act2.add(act2Light);
+scene.add(act2);
+
+// === ACT 3: Energy Helix Fly-Through ===
+const act3 = new THREE.Group();
+for (const side of [-1, 1]) {
+  const pts = [];
+  for (let i = 0; i <= 80; i++) {
+    const u = i / 80;
+    const z = lerp(12, -24, u);
+    const angle = u * TAU * 3.4 + (side > 0 ? Math.PI : 0);
+    const radius = 1.75 + smoothstep(0.25, 0.9, u) * 1.15;
+    pts.push(new THREE.Vector3(Math.cos(angle) * radius, Math.sin(angle) * radius + 1.2, z));
+  }
+  act3.add(new THREE.Mesh(
+    new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), 140, 0.095, 10, false),
+    basic(side > 0 ? EP.accentHero : "#F5C542")
+  ));
+}
+const branchColors = [EP.accentVillain, "#A855F7", "#FF4757", EP.accentHero];
+const branchMeshes = [];
+for (let i = 0; i < 16; i++) {
+  const a = (i / 16) * TAU;
+  const zStart = lerp(5, -14, (i % 5) / 4.5);
+  const pts = [
+    new THREE.Vector3(Math.cos(a) * 1.25, Math.sin(a) * 1.25 + 1.2, zStart),
+    new THREE.Vector3(Math.cos(a + 0.35) * 3.2, Math.sin(a + 0.35) * 3.0 + 1.2, zStart - 3.0),
+    new THREE.Vector3(Math.cos(a + 0.8) * 6.5, Math.sin(a + 0.8) * 5.8 + 1.2, zStart - 7.5),
+  ];
+  const m = new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), 40, 0.068, 8, false), basic(branchColors[i % 4]));
+  act3.add(m); branchMeshes.push(m);
+}
+const voidPortal = new THREE.Mesh(new THREE.TorusGeometry(4.2, 0.24, 16, 64), basic(EP.accentVillain));
+voidPortal.position.set(0, 1.2, -23.5); act3.add(voidPortal);
+const voidCore = new THREE.Mesh(new THREE.CircleGeometry(3.9, 48), stdMat("#090412", 0.2, 0.9, { emissive: new THREE.Color("#2E1065"), emissiveIntensity: 0.7 }));
+voidCore.position.set(0, 1.2, -23.7); act3.add(voidCore);
+const pulses = [];
+for (let i = 0; i < 24; i++) {
+  const p = new THREE.Mesh(new THREE.SphereGeometry(0.16, 10, 10), basic(i % 2 === 0 ? EP.accentHero : EP.accentVillain));
+  act3.add(p); pulses.push({ mesh: p, offset: i / 24, side: i % 2 === 0 ? 1 : -1 });
+}
+scene.add(act3);
+
+// === ACT 4: Watcher Throne & Stamp ===
+const act4 = new THREE.Group();
+const watcher = buildCharacter(THREE, EP.watcher);
+watcher.position.set(0, 0.85, 0.05); act4.add(watcher);
+for (let i = 0; i < 3; i++) {
+  const step = new THREE.Mesh(new THREE.CylinderGeometry(2.6 + i * 1.1, 2.85 + i * 1.1, 0.36, 24), stdMat("#151C1B", 0.3, 0.72));
+  step.position.y = 0.65 - i * 0.36; act4.add(step);
+}
+const throneBack = new THREE.Mesh(new THREE.BoxGeometry(1.75, 3.8, 0.42), stdMat("#1F2A27", 0.55, 0.45));
+throneBack.position.set(0, 2.45, -0.82); act4.add(throneBack);
+const throneTrim = new THREE.Mesh(new THREE.TorusGeometry(0.95, 0.08, 12, 32), stdMat("#F3C44E", 0.9, 0.22));
+throneTrim.position.set(0, 3.45, -0.62); act4.add(throneTrim);
+const yggBranches = [];
+for (let i = 0; i < 18; i++) {
+  const spread = ((i / 17) - 0.5) * 2.0;
+  const pts = [
+    new THREE.Vector3(spread > 0 ? 1.12 : -1.12, 2.65, 0.25),
+    new THREE.Vector3(spread * 2.65, 3.9 + Math.abs(spread) * 0.6, -1.2),
+    new THREE.Vector3(spread * 5.0, 6.4 + (i % 3) * 0.9, -2.5 - Math.abs(spread) * 1.2),
+  ];
+  const baseCol = i % 3 === 0 ? EP.accentHero : EP.accentVillain;
+  const br = new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), 34, 0.068, 8, false), basic(baseCol));
+  br.userData.baseCol = baseCol; act4.add(br); yggBranches.push(br);
+}
+const multiOrbs = [];
+for (let i = 0; i < 12; i++) {
+  const col = [EP.accentVillain, EP.accentHero, "#38BDF8", "#C084FC"][i % 4];
+  const orb = new THREE.Mesh(new THREE.SphereGeometry(0.24 + (i % 3) * 0.06, 18, 14), stdMat(col, 0.2, 0.25, { emissive: new THREE.Color(col), emissiveIntensity: 0.8, transparent: true, opacity: 0.88 }));
+  act4.add(orb); multiOrbs.push({ mesh: orb, a0: (i / 12) * TAU, r: 4.1 + (i % 3) * 0.8, y0: 1.8 + (i % 4) * 0.95 });
+}
+const act4Light = new THREE.PointLight(EP.accentVillain, 20, 20); act4Light.position.set(0, 3.5, 3.5); act4.add(act4Light);
+const act4Red = new THREE.PointLight("#FF2E43", 0, 22); act4Red.position.set(0, 4.2, 4.2); act4.add(act4Red);
+scene.add(act4);
+
+// === ACT 5: 180-Degree Prism Shard Spin ===
+const act5 = new THREE.Group();
+const shardCore = new THREE.Mesh(
+  new THREE.OctahedronGeometry(1.15, 0),
+  new THREE.MeshPhysicalMaterial({ color: EP.accentVillain, emissive: new THREE.Color(EP.accentVillain), emissiveIntensity: 0.72, metalness: 0.15, roughness: 0.08, transmission: 0.55, transparent: true, opacity: 0.82 })
+);
+shardCore.position.set(0, 1.85, 0); shardCore.scale.set(0.85, 2.55, 0.22); act5.add(shardCore);
+const shardEdge = new THREE.Mesh(new THREE.TorusGeometry(2.15, 0.042, 10, 48), basic(EP.accentHero));
+shardEdge.position.set(0, 1.85, 0); act5.add(shardEdge);
+const spinFront = buildCharacter(THREE, EP.hero);
+spinFront.position.set(0, 0.25, 1.55); act5.add(spinFront);
+const spinBack = buildCharacter(THREE, EP.villain);
+spinBack.position.set(0, 0.25, -1.55); spinBack.rotation.y = Math.PI; act5.add(spinBack);
+const spinBase = new THREE.Mesh(new THREE.CylinderGeometry(2.6, 2.9, 0.35, 32), stdMat("#151923", 0.7, 0.3));
+spinBase.position.y = 0.06; act5.add(spinBase);
+const spinGold = new THREE.PointLight(EP.accentHero, 18, 16); spinGold.position.set(0, 2.8, 4.4); act5.add(spinGold);
+const spinGreen = new THREE.PointLight(EP.accentVillain, 20, 16); spinGreen.position.set(0, 2.8, -4.4); act5.add(spinGreen);
+scene.add(act5);
+
+// === ACT 6: Metallic 8x8 Chessboard Finale ===
+const act6 = new THREE.Group();
+const tileSize = 1.02;
+const matA = stdMat(EP.accentBoardA, 0.86, 0.22);
+const matB = stdMat(EP.accentBoardB, 0.6, 0.3, { emissive: new THREE.Color(EP.accentBoardB), emissiveIntensity: 0.35 });
+const boardFrame = new THREE.Mesh(new THREE.BoxGeometry(8.95, 0.46, 8.95), stdMat("#14111F", 0.78, 0.3));
+boardFrame.position.y = -0.24; act6.add(boardFrame);
+const boardRim = new THREE.Mesh(new THREE.BoxGeometry(9.12, 0.09, 9.12), basic(EP.accentVillain));
+boardRim.position.y = -0.02; act6.add(boardRim);
+for (let r = 0; r < 8; r++) {
+  for (let c = 0; c < 8; c++) {
+    const sq = new THREE.Mesh(new THREE.BoxGeometry(tileSize - 0.03, 0.14, tileSize - 0.03), (r + c) % 2 === 0 ? matA : matB);
+    sq.position.set((c - 3.5) * tileSize, 0.06, (r - 3.5) * tileSize); act6.add(sq);
+  }
+}
+function buildChessPiece(kind, color, glowCol) {
+  const g = new THREE.Group();
+  const mat = stdMat(color, 0.85, 0.22);
+  const em = basic(glowCol);
+  const base = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.38, 0.22, 18), mat);
+  base.position.y = 0.11; g.add(base);
+  const bodyH = kind === "king" ? 1.15 : kind === "queen" ? 0.96 : kind === "rook" ? 0.72 : 0.56;
+  const stem = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.28, bodyH, 16), mat);
+  stem.position.y = 0.22 + bodyH * 0.5; g.add(stem);
+  const neck = new THREE.Mesh(new THREE.TorusGeometry(0.22, 0.04, 10, 20), em);
+  neck.rotation.x = Math.PI / 2; neck.position.y = 0.24 + bodyH; g.add(neck);
+  if (kind === "king") {
+    const crown = new THREE.Mesh(new THREE.CylinderGeometry(0.26, 0.2, 0.28, 8), mat);
+    crown.position.y = 0.4 + bodyH; g.add(crown);
+    const cv = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.34, 0.08), em); cv.position.y = 0.68 + bodyH; g.add(cv);
+    const ch = new THREE.Mesh(new THREE.BoxGeometry(0.26, 0.08, 0.08), em); ch.position.y = 0.72 + bodyH; g.add(ch);
+  } else if (kind === "queen") {
+    const orb = new THREE.Mesh(new THREE.OctahedronGeometry(0.2, 0), em); orb.position.y = 0.42 + bodyH; g.add(orb);
+  } else if (kind === "rook") {
+    const cap = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.24, 0.2, 6), mat); cap.position.y = 0.32 + bodyH; g.add(cap);
+  } else {
+    const cap = new THREE.Mesh(new THREE.SphereGeometry(0.2, 16, 14), mat); cap.position.y = 0.34 + bodyH; g.add(cap);
+  }
+  return g;
+}
+const heroKing = buildChessPiece("king", "#C81D25", EP.accentHero);
+heroKing.position.set(-0.5, 0.13, 1.55); act6.add(heroKing);
+const villainKing = buildChessPiece("king", "#182422", EP.accentVillain);
+villainKing.scale.setScalar(1.22); villainKing.position.set(0.5, 0.13, -1.55); act6.add(villainKing);
+[
+  ["rook", "#C81D25", EP.accentHero, -3.0, 3.0],
+  ["queen", EP.accentBoardA, "#38BDF8", 2.0, 2.5],
+  ["pawn", "#C81D25", EP.accentHero, -1.5, 2.5],
+  ["pawn", "#C81D25", EP.accentHero, 0.5, 3.0],
+  ["pawn", "#C81D25", EP.accentHero, 3.0, 1.5],
+  ["rook", "#182422", EP.accentVillain, -3.0, -3.0],
+  ["rook", "#182422", EP.accentVillain, 3.0, -3.0],
+  ["queen", "#182422", EP.accentVillain, -1.5, -2.5],
+  ["pawn", "#182422", EP.accentVillain, -0.5, -1.5],
+  ["pawn", "#182422", EP.accentVillain, 1.5, -1.5],
+  ["pawn", "#182422", EP.accentVillain, 2.5, -0.5],
+].forEach(([k, col, em, x, z]) => {
+  const pc = buildChessPiece(k, col, em);
+  pc.position.set(x * tileSize, 0.13, z * tileSize); act6.add(pc);
+});
+const finaleChar = buildCharacter(THREE, EP.villain);
+finaleChar.scale.setScalar(1.52); finaleChar.position.set(0, 0.45, -5.6); act6.add(finaleChar);
+const checkWave = new THREE.Mesh(
+  new THREE.TorusGeometry(0.6, 0.032, 12, 72),
+  basic(EP.accentVillain, { transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending })
+);
+checkWave.rotation.x = Math.PI / 2; checkWave.position.set(0.5, 0.24, 0.4); act6.add(checkWave);
+const act6Gold = new THREE.PointLight(EP.accentHero, 22, 24); act6Gold.position.set(-4.2, 6.2, 4.5); act6.add(act6Gold);
+const act6Green = new THREE.PointLight(EP.accentVillain, 26, 26); act6Green.position.set(2.5, 6.0, -4.5); act6.add(act6Green);
+scene.add(act6);
+
+// === 2D Overlays ===
+function drawBackdrop(ctx, W, H, actId, redFlash = 0) {
+  const bg = ctx.createLinearGradient(0, 0, 0, H);
+  if (actId === 1) { bg.addColorStop(0, "#0D0A1B"); bg.addColorStop(1, "#221226"); }
+  else if (actId === 2) { bg.addColorStop(0, "#071014"); bg.addColorStop(1, "#0E1D21"); }
+  else if (actId === 3) { bg.addColorStop(0, "#0B071C"); bg.addColorStop(1, "#1B0B32"); }
+  else if (actId === 4) { bg.addColorStop(0, "#071216"); bg.addColorStop(1, "#0E221F"); }
+  else if (actId === 5) { bg.addColorStop(0, "#0C101C"); bg.addColorStop(1, "#0B1D1A"); }
+  else { bg.addColorStop(0, "#0D071D"); bg.addColorStop(1, "#1E1038"); }
+  ctx.fillStyle = bg; ctx.fillRect(0, 0, W, H);
+  const glow = ctx.createRadialGradient(W * 0.5, H * 0.42, 40, W * 0.5, H * 0.42, W * 0.72);
+  glow.addColorStop(0, redFlash > 0.05 ? `rgba(255, 45, 70, ${(0.36 * redFlash).toFixed(3)})` : (actId % 2 === 0 ? `${EP.accentVillain}30` : `${EP.accentHero}2E`));
+  glow.addColorStop(1, "rgba(0,0,0,0)");
+  ctx.fillStyle = glow; ctx.fillRect(0, 0, W, H);
+}
+
+function drawVignettes(ctx, W, H) {
+  const topG = ctx.createLinearGradient(0, 0, 0, H * 0.22);
+  topG.addColorStop(0, "rgba(4, 6, 12, 0.80)"); topG.addColorStop(1, "rgba(4, 6, 12, 0)");
+  ctx.fillStyle = topG; ctx.fillRect(0, 0, W, H * 0.22);
+  const botG = ctx.createLinearGradient(0, H * 0.68, 0, H);
+  botG.addColorStop(0, "rgba(4, 6, 12, 0)"); botG.addColorStop(1, "rgba(4, 6, 12, 0.90)");
+  ctx.fillStyle = botG; ctx.fillRect(0, H * 0.68, W, H * 0.32);
+}
+
+function drawStamp(st, t) {
+  const dt = t - CUES.t_failed;
+  if (dt < 0 || t >= CUES.t_act5 + 0.12) return;
+  const ctx = st.ctx, W = st.W || 1080, H = st.H || 1920;
+  const p = clamp(dt / 0.16, 0, 1);
+  const scale = lerp(2.5, 1.0, Easing.easeOutCubic(p)) + Math.sin(dt * 42) * Math.exp(-dt * 12) * 0.08;
+  const fadeOut = 1 - smoothstep(CUES.t_act5 - 0.18, CUES.t_act5 + 0.1, t);
+  ctx.save();
+  ctx.globalAlpha = clamp(p * 1.4, 0, 1) * fadeOut;
+  ctx.translate(W * 0.5, H * 0.45);
+  ctx.rotate(-0.18); ctx.scale(scale, scale);
+  const bw = 610, bh = 188;
+  ctx.fillStyle = "rgba(35, 4, 10, 0.78)";
+  ctx.beginPath(); ctx.roundRect(-bw / 2, -bh / 2, bw, bh, 20); ctx.fill();
+  ctx.strokeStyle = "#FF3B4E"; ctx.lineWidth = 14;
+  ctx.strokeRect(-bw / 2 + 12, -bh / 2 + 12, bw - 24, bh - 24);
+  ctx.lineWidth = 5; ctx.strokeRect(-bw / 2 + 26, -bh / 2 + 26, bw - 52, bh - 52);
+  ctx.shadowColor = "rgba(255, 59, 78, 0.9)"; ctx.shadowBlur = 24;
+  ctx.fillStyle = "#FF3B4E";
+  ctx.font = `900 ${EP.stamp.length > 7 ? 94 : 112}px "Inter", "Inter Display", "Liberation Sans", sans-serif`;
+  ctx.textAlign = "center"; ctx.textBaseline = "middle";
+  ctx.fillText(EP.stamp, 0, -6);
+  ctx.shadowBlur = 0;
+  ctx.font = '800 24px "Inter", "Liberation Sans", sans-serif';
+  ctx.fillStyle = "#FFD1D6"; ctx.fillText(EP.stampSub, 0, 60);
+  ctx.restore();
+}
+
+function drawKaraokeSubtitles(st, t) {
+  const ctx = st.ctx, W = st.W || 1080, H = st.H || 1920;
+  const phrase = SUB_PHRASES.find((p) => t >= p.start - 0.04 && t < p.end);
+  if (!phrase) return;
+  const enter = Easing.easeOutCubic(clamp((t - phrase.start) / 0.07, 0, 1));
+  const exit = Easing.easeOutCubic(clamp((phrase.end - t) / 0.05, 0, 1));
+  const alpha = Math.max(0.86, Math.min(enter, exit));
+  const yCenter = H * 0.79;
+  let fontSize = 66;
+  const fontFamily = '"Inter", "Inter Display", "Liberation Sans", Arial, sans-serif';
+  const spaceMult = 2.15;
+  ctx.save();
+  const measure = (sz) => {
+    ctx.font = `900 ${sz}px ${fontFamily}`;
+    const spaceW = ctx.measureText(" ").width * spaceMult;
+    const widths = phrase.words.map((w) => ctx.measureText(w.w.toUpperCase()).width);
+    return { widths, spaceW, totalW: widths.reduce((a, b) => a + b, 0) + spaceW * Math.max(0, widths.length - 1) };
+  };
+  let layout = measure(fontSize);
+  const maxInnerW = W - 168;
+  if (layout.totalW > maxInnerW) {
+    fontSize = Math.max(38, Math.floor(fontSize * (maxInnerW / layout.totalW)));
+    layout = measure(fontSize);
+  }
+  const padX = 42, padY = 26, pillW = layout.totalW + padX * 2, pillH = fontSize + padY * 2;
+  ctx.globalAlpha = alpha;
+  ctx.beginPath(); ctx.roundRect(W / 2 - pillW / 2, yCenter - pillH / 2, pillW, pillH, 28);
+  ctx.fillStyle = "rgba(6, 9, 16, 0.84)"; ctx.fill();
+  ctx.strokeStyle = "rgba(255, 226, 120, 0.35)"; ctx.lineWidth = 3; ctx.stroke();
+
+  let cursorX = W / 2 - layout.totalW / 2;
+  ctx.textAlign = "center"; ctx.textBaseline = "middle"; ctx.lineJoin = "round";
+  phrase.words.forEach((w, idx) => {
+    const ww = layout.widths[idx];
+    const upper = w.w.toUpperCase();
+    const isActive = t >= w.s - 0.02 && t <= w.e + 0.08;
+    const isPast = t > w.e + 0.08;
+    const palette = classifyWordColor(upper);
+    const isSpecial = palette.fill !== "#FFFFFF";
+    ctx.save();
+    ctx.translate(cursorX + ww / 2, yCenter + (isActive ? -4 : 0));
+    ctx.scale(isActive ? 1.06 : 1.0, isActive ? 1.06 : 1.0);
+    ctx.font = `900 ${fontSize}px ${fontFamily}`;
+    ctx.strokeStyle = "#05070C"; ctx.lineWidth = 14; ctx.strokeText(upper, 0, 0);
+    if (isActive || isSpecial) {
+      ctx.shadowColor = isActive ? palette.glow : "rgba(0,0,0,0.6)";
+      ctx.shadowBlur = isActive ? 26 : 10;
+    }
+    ctx.fillStyle = isActive || isSpecial ? palette.fill : (isPast ? "rgba(255,255,255,0.88)" : "rgba(226,232,240,0.72)");
+    ctx.fillText(upper, 0, 0);
+    ctx.restore();
+    cursorX += ww + layout.spaceW;
+  });
+  st.frameTexts.push({
+    text: phrase.words.map((w) => w.w.toUpperCase()).join(" "),
+    role: "caption",
+    x0: Math.round(W / 2 - pillW / 2), y0: Math.round(yCenter - pillH / 2),
+    x1: Math.round(W / 2 + pillW / 2), y1: Math.round(yCenter + pillH / 2),
+    alpha: Number(alpha.toFixed(2)),
+  });
+  ctx.restore();
+}
+
+function activeActFor(t) {
+  if (t < CUES.t_act2) return 1;
+  if (t < CUES.t_act3) return 2;
+  if (t < CUES.t_act4) return 3;
+  if (t < CUES.t_act5) return 4;
+  if (t < CUES.t_act6) return 5;
+  return 6;
+}
+
+stage.start((t, st) => {
+  const ctx = st.ctx;
+  const W = st.W || st.w || 1080;
+  const H = st.H || st.h || 1920;
+  const targetFov = st.isPortrait ? 48 : 38;
+  if (world.canvas.width !== W || world.canvas.height !== H || Math.abs(camera.aspect - W / H) > 0.001 || camera.fov !== targetFov) {
+    renderer.setSize(W, H, false); camera.aspect = W / H; camera.fov = targetFov; camera.updateProjectionMatrix();
+  }
+  const actId = activeActFor(t);
+  act1.visible = actId === 1; act2.visible = actId === 2; act3.visible = actId === 3;
+  act4.visible = actId === 4; act5.visible = actId === 5; act6.visible = actId === 6;
+  starField.rotation.y = t * 0.04; starField.rotation.x = Math.sin(t * 0.12) * 0.04;
+
+  let redFlash = 0, flashOverlay = 0, shakeX = 0, shakeY = 0;
+
+  if (actId === 1) {
+    const u = clamp(t / Math.max(0.1, CUES.t_act2), 0, 1);
+    const angle = lerp(-0.5, 0.56, u), dist = lerp(8.7, 6.3, Easing.easeInOutCubic(u));
+    const cy = lerp(0.95, 2.25, u) + Math.sin(t * 1.4) * 0.1;
+    const ds = t - CUES.t_snap_hook;
+    if (ds >= 0 && ds < 1.35) {
+      const wp = ds / 1.35;
+      snapWave.scale.setScalar(1 + wp * 13); snapWave.material.opacity = (1 - wp) * 0.92;
+      snapWave.lookAt(camera.position);
+      const shk = Math.exp(-ds * 10) * 0.16; shakeX = Math.sin(t * 70) * shk; shakeY = Math.cos(t * 58) * shk;
+    } else snapWave.material.opacity = 0;
+    heroMesh.position.y = 0.25 + Math.sin(t * 2.1) * 0.08;
+    heroMesh.rotation.y = Math.sin(t * 0.8) * 0.12;
+    if (heroMesh.userData.accentProp) heroMesh.userData.accentProp.rotation.z = t * 1.8;
+    hudRings.forEach((hr, i) => { hr.rotation.z = t * (i % 2 === 0 ? 0.65 : -0.45); hr.rotation.x = Math.sin(t * 0.7 + i) * 0.28; });
+    debris1.forEach((d) => { const a = d.a0 + t * d.spd; d.mesh.position.set(Math.cos(a) * d.r, d.y0 + Math.sin(t * 2 + d.a0) * 0.26, Math.sin(a) * d.r); d.mesh.rotation.set(t * 1.4, t * 1.1, 0); });
+    sun.color.set("#FFF0CC"); sun.intensity = 3.0; hemi.intensity = 0.58; rim.color.set(EP.accentVillain);
+    camera.position.set(Math.sin(angle) * dist + shakeX, cy + shakeY, Math.cos(angle) * dist); camera.lookAt(0, 1.85, 0);
+    if (t > CUES.t_act2 - 0.18) flashOverlay = smoothstep(CUES.t_act2 - 0.18, CUES.t_act2, t) * 0.55;
+  } else if (actId === 2) {
+    const u = clamp((t - CUES.t_act2) / Math.max(0.1, CUES.t_act3 - CUES.t_act2), 0, 1);
+    const angle = lerp(-0.78, 0.44, Easing.easeInOutCubic(u)), dist = lerp(9.4, 5.9, u), cy = lerp(0.85, 2.35, u);
+    villainHall.position.y = 0.35 + Math.sin(t * 1.8) * 0.06;
+    if (villainHall.userData.accentProp) {
+      if (EP.villain === "celestial") villainHall.userData.accentProp.rotation.z = t * 0.9;
+      else villainHall.userData.accentProp.rotation.set(t * 1.5, t * 1.2, 0.4);
+    }
+    crystals.forEach((c, idx) => { const a = c.a0 + t * 0.32; c.mesh.position.set(Math.cos(a) * c.r, c.y0 + Math.sin(t * 2 + idx) * 0.26, Math.sin(a) * c.r); c.mesh.rotation.y = t * 1.2 + idx; });
+    sun.color.set("#FFFFFF"); sun.intensity = 2.0; hemi.intensity = 0.48; rim.color.set(EP.accentVillain);
+    camera.position.set(Math.sin(angle) * dist, cy, Math.cos(angle) * dist); camera.lookAt(0, 1.9, 0);
+    if (t < CUES.t_act2 + 0.22) flashOverlay = (1 - (t - CUES.t_act2) / 0.22) * 0.5;
+  } else if (actId === 3) {
+    const u = clamp((t - CUES.t_act3) / Math.max(0.1, CUES.t_act4 - CUES.t_act3), 0, 1);
+    const camZ = lerp(11.6, -15.6, u), camX = Math.sin(u * TAU * 1.15) * 1.95, camY = 1.35 + Math.cos(u * TAU * 0.9) * 1.2;
+    const brReveal = smoothstep(CUES.t_act3 + 0.15, CUES.t_act3 + 1.1, t);
+    branchMeshes.forEach((b, i) => { const s = Math.max(0.01, brReveal); b.scale.set(s, s, s); b.rotation.z = Math.sin(t * 0.8 + i) * 0.05; });
+    pulses.forEach((p) => {
+      const pu = (p.offset + t * 0.26) % 1, z = lerp(12, -24, pu);
+      const a = pu * TAU * 3.4 + (p.side > 0 ? Math.PI : 0), rad = 1.75 + smoothstep(0.25, 0.9, pu) * 1.15;
+      p.mesh.position.set(Math.cos(a) * rad, Math.sin(a) * rad + 1.2, z);
+    });
+    voidPortal.rotation.z = t * 1.5;
+    sun.color.set("#E9D5FF"); sun.intensity = 2.1; hemi.intensity = 0.5; rim.color.set(EP.accentHero);
+    camera.position.set(camX, camY, camZ); camera.lookAt(Math.sin((u + 0.1) * TAU * 1.15) * 0.5, 1.2, camZ - 6.8);
+  } else if (actId === 4) {
+    const u = clamp((t - CUES.t_act4) / Math.max(0.1, CUES.t_act5 - CUES.t_act4), 0, 1);
+    const angle = lerp(0.56, -0.5, u), dist = lerp(9.9, 6.9, Easing.easeOutCubic(u)), cy = lerp(1.25, 3.15, u);
+    watcher.position.y = 0.85 + Math.sin(t * 1.6) * 0.08;
+    multiOrbs.forEach((o, i) => { const a = o.a0 + t * 0.36; o.mesh.position.set(Math.cos(a) * o.r, o.y0 + Math.sin(t * 1.7 + i) * 0.28, Math.sin(a) * o.r); });
+    const df = t - CUES.t_failed;
+    if (df >= 0) {
+      const fl = clamp(df / 0.18, 0, 1);
+      act4Red.intensity = 34 * fl; act4Light.intensity = lerp(20, 6, fl); redFlash = 0.9 * fl;
+      yggBranches.forEach((b) => b.material.color.setHex(0xff3b4e));
+      const shk = Math.exp(-df * 9) * 0.22; shakeX = Math.sin(t * 78) * shk; shakeY = Math.cos(t * 62) * shk;
+    } else {
+      act4Red.intensity = 0; act4Light.intensity = 20;
+      yggBranches.forEach((b) => b.material.color.set(b.userData.baseCol));
+    }
+    sun.color.set(df >= 0 ? "#FF9AA5" : "#E0F2FE"); sun.intensity = 2.1; hemi.intensity = 0.5; rim.color.set(EP.accentHero);
+    camera.position.set(Math.sin(angle) * dist + shakeX, cy + shakeY, Math.cos(angle) * dist); camera.lookAt(0, 2.5, -0.3);
+  } else if (actId === 5) {
+    const u = clamp((t - CUES.t_act5) / Math.max(0.1, CUES.t_act6 - CUES.t_act5), 0, 1);
+    const swing = smoothstep(0.06, 0.88, u), angle = lerp(-0.28, Math.PI + 0.26, swing);
+    const dist = lerp(7.4, 5.9, Math.sin(u * Math.PI)) + (u > 0.6 ? lerp(0, 1.3, (u - 0.6) / 0.4) : 0);
+    const cy = lerp(1.9, 2.25, u) + Math.sin(u * Math.PI) * 0.35;
+    shardCore.rotation.y = t * 0.65; shardEdge.rotation.z = -t * 0.55;
+    spinFront.position.y = 0.25 + Math.sin(t * 2) * 0.06; spinBack.position.y = 0.25 + Math.sin(t * 2 + Math.PI) * 0.06;
+    const crossDist = Math.abs(angle - Math.PI / 2);
+    if (crossDist < 0.38) flashOverlay = (1 - crossDist / 0.38) * 0.58;
+    sun.color.set("#FFFFFF"); sun.intensity = 2.6; hemi.intensity = 0.55; rim.color.set(angle < Math.PI / 2 ? EP.accentHero : EP.accentVillain);
+    camera.position.set(Math.sin(angle) * dist, cy, Math.cos(angle) * dist); camera.lookAt(0, 1.78, 0);
+  } else {
+    const u = clamp((t - CUES.t_act6) / Math.max(0.1, CUES.duration - CUES.t_act6), 0, 1);
+    const angle = lerp(-0.34, 0.42, u), dist = lerp(8.4, 15.6, Easing.easeInOutCubic(u)), cy = lerp(2.8, 9.2, Easing.easeInOutCubic(u));
+    const adv = smoothstep(0.05, 0.52, u);
+    villainKing.position.z = lerp(-1.55, 0.55, adv); villainKing.position.x = lerp(0.5, -0.08, adv);
+    const tip = smoothstep(CUES.t_board - 0.14, CUES.t_board + 0.52, t);
+    heroKing.rotation.z = tip * 1.44; heroKing.position.y = lerp(0.13, 0.33, tip);
+    const dfinal = t - CUES.t_board;
+    if (dfinal >= 0 && dfinal < 2.2) {
+      const wp = dfinal / 2.2;
+      checkWave.scale.setScalar(1 + wp * 10.5); checkWave.material.opacity = (1 - wp) * 0.92;
+    } else checkWave.material.opacity = 0;
+    finaleChar.position.y = 0.45 + Math.sin(t * 1.5) * 0.08;
+    sun.color.set("#FFE8B0"); sun.intensity = 2.8; hemi.intensity = 0.58; rim.color.set("#A855F7");
+    camera.position.set(Math.sin(angle) * dist, cy, Math.cos(angle) * dist); camera.lookAt(0, 0.9, -0.6);
+  }
+
+  drawBackdrop(ctx, W, H, actId, redFlash);
+  renderer.render(scene, camera);
+  ctx.drawImage(world.canvas, 0, 0, W, H);
+  drawVignettes(ctx, W, H);
+  if (flashOverlay > 0.01) {
+    ctx.save(); ctx.fillStyle = actId === 5 ? `${EP.accentVillain}66` : `rgba(255, 240, 195, ${(flashOverlay * 0.65).toFixed(3)})`;
+    ctx.fillRect(0, 0, W, H); ctx.restore();
+  }
+  const curAct = ACTS[actId - 1];
+  st.drawChip(curAct.label, W * 0.5, 138, {
+    size: 24, weight: 800, padX: 28, padY: 12,
+    bg: "rgba(6, 9, 16, 0.68)", border: `${curAct.accent}66`, color: curAct.accent,
+    align: "center", dotColor: curAct.accent, family: '"Inter", "Liberation Sans", sans-serif',
+  });
+  drawStamp(st, t);
+  drawKaraokeSubtitles(st, t);
+  st.drawChapterRail(t, undefined, { accent: curAct.accent, height: 6 });
+});
+</script>
+</body>
+</html>
