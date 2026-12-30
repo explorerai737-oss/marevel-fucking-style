@@ -1,0 +1,21 @@
+{
+  "account": "YOUR_IG_HANDLE",
+  "timezone": "Asia/Kolkata",
+  "post_time": "20:00",
+  "posts_per_week": 7,
+  "voice": "en-US-ChristopherNeural",
+  "voice_label": "English male (Christopher)",
+  "voice_rate": "+6%",
+  "voice_pitch": "-2Hz",
+  "language": "en-US",
+  "on_screen_language": "english",
+  "caption_language": "english",
+  "max_hashtags": 5,
+  "requires_approval": true,
+  "locked_style": "marvel-3d-unfiltered-shorts",
+  "locked_style_label": "Marvel 3D Unfiltered Shorts (Pure-Code Three.js)",
+  "style_notes": "6-act pure-code Three.js vertical Short, continuous 3D camera, blunt unfiltered narration, karaoke word-highlighted subtitles, -14.5 LUFS synth/SFX mix",
+  "custom_topics": [],
+  "one_off_topics": [],
+  "updated": "2026-12-30T16:08:00+0530"
+}

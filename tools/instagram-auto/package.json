@@ -1,0 +1,20 @@
+{
+  "name": "hermes-instagram-zernio",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Free Instagram auto-posting for Hermes via Zernio API v2 (official @zernio/node SDK)",
+  "scripts": {
+    "login": "node src/cli.js login",
+    "status": "node src/cli.js status",
+    "accounts": "node src/cli.js accounts",
+    "post": "node src/cli.js post",
+    "test-post": "node src/cli.js test-post",
+    "dry-run": "node src/cli.js test-post --dry-run",
+    "verify": "node src/cli.js verify",
+    "mcp": "node mcp-server.js"
+  },
+  "dependencies": {
+    "@zernio/node": "^0.4.266"
+  }
+}

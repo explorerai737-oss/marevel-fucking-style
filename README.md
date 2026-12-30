@@ -52,3 +52,22 @@ cd "$HOME/.local/skills-src/explainer-video"
 node core/render/readcheck.mjs projects/tony-snap-doom/index.html --aspect 9:16
 node /path/to/render_4x.mjs projects/tony-snap-doom/index.html /path/to/mix.aac /path/to/tony-stark-snap-created-doctor-doom.mp4 41.82
 ```
+
+## Instagram Weekly Workflow & Skills
+
+This repo is also a self-contained Instagram Reels weekly automation workspace locked to `marvel-3d-unfiltered-shorts` (adapted from `ig-weekly` with its previous animation style removed):
+
+- **Core animation skill**: [`.agents/skills/marvel-3d-unfiltered-shorts/SKILL.md`](.agents/skills/marvel-3d-unfiltered-shorts/SKILL.md)
+- **Weekly orchestrator skill**: [`.agents/skills/ig-weekly/SKILL.md`](.agents/skills/ig-weekly/SKILL.md)
+- **Companion Instagram skills**: [`ig-audit`](.agents/skills/ig-audit/SKILL.md), [`ig-viral`](.agents/skills/ig-viral/SKILL.md), [`ig-reel`](.agents/skills/ig-reel/SKILL.md), [`ig-caption`](.agents/skills/ig-caption/SKILL.md), [`ig-human`](.agents/skills/ig-human/SKILL.md)
+- **Workspace guide & config**: [`AGENTS.md`](AGENTS.md), [`prefs.json`](prefs.json), [`scripts/weekly.py`](scripts/weekly.py), [`.agents/setup.sh`](.agents/setup.sh)
+- **Batch catalog**: [`PRODUCTION_SUMMARY.md`](PRODUCTION_SUMMARY.md) (11 rendered Episodes 01–11)
+- **Instagram posting CLI (optional)**: [`tools/instagram-auto/`](tools/instagram-auto/) (Zernio API v2; configure later)
+
+To plug in your Instagram account later:
+
+```bash
+python3 scripts/weekly.py set account=<your_handle> post_time=20:00 timezone=Asia/Kolkata
+# Set ZERNIO_API_KEY in your environment (or tools/instagram-auto/.env; never commit .env)
+```
+
