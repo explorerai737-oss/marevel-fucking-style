@@ -1,0 +1,6 @@
+_frames_tmp/
+_qa_frames_tmp/
+*.wav
+*.tmp
+__pycache__/
+.DS_Store

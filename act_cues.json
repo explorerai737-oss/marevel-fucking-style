@@ -1,0 +1,17 @@
+{
+  "duration": 41.82,
+  "vo_duration": 40.92,
+  "t_snap_hook": 1.36,
+  "t_doom_hook": 5.02,
+  "t_act2": 6.08,
+  "t_shit": 8.36,
+  "t_act3": 11.26,
+  "t_snapped": 11.8,
+  "t_act4": 19.52,
+  "t_failed": 25.82,
+  "t_act5": 26.9,
+  "t_flips": 31.72,
+  "t_act6": 34.7,
+  "t_board": 38.04,
+  "t_final_doom": 39.2
+}

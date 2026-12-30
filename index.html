@@ -1,0 +1,1585 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Why Tony Stark's Snap Created Doctor Doom</title>
+  <script type="importmap">
+    { "imports": { "three": "/node_modules/three/build/three.module.js" } }
+  </script>
+</head>
+<body>
+<script type="module">
+import * as THREE from "three";
+import { ExplainerStage } from "/core/runtime/stage.js";
+import { clamp, lerp, smoothstep, Easing, createRng, TAU } from "/core/runtime/motion.js";
+import { createPhysicalWorld } from "/core/runtime/physical-world.js";
+
+// ---------------------------------------------------------------------------
+// 1. Word-level timestamps (faster-whisper + manual typo polish) & Act Cues
+// ---------------------------------------------------------------------------
+const CUES = {
+  duration: 41.82,
+  vo_duration: 40.92,
+  t_snap_hook: 1.36,
+  t_doom_hook: 5.02,
+  t_act2: 6.08,
+  t_shit: 8.36,
+  t_act3: 11.26,
+  t_snapped: 11.80,
+  t_act4: 19.52,
+  t_failed: 25.82,
+  t_act5: 26.90,
+  t_flips: 31.72,
+  t_act6: 34.70,
+  t_board: 38.04,
+  t_final_doom: 39.20,
+};
+
+const WORDS = [
+  { s: 0.0, e: 0.4, w: "What" },
+  { s: 0.4, e: 0.6, w: "if" },
+  { s: 0.6, e: 0.82, w: "Tony" },
+  { s: 0.82, e: 1.36, w: "Stark's" },
+  { s: 1.36, e: 1.5, w: "snap" },
+  { s: 1.5, e: 1.82, w: "didn't" },
+  { s: 1.82, e: 2.08, w: "just" },
+  { s: 2.08, e: 2.3, w: "kill" },
+  { s: 2.3, e: 2.7, w: "Thanos," },
+  { s: 3.12, e: 3.3, w: "it" },
+  { s: 3.3, e: 3.66, w: "accidentally" },
+  { s: 3.66, e: 4.14, w: "fucking" },
+  { s: 4.14, e: 4.5, w: "created" },
+  { s: 4.5, e: 4.82, w: "Doctor" },
+  { s: 5.02, e: 5.22, w: "Doom?" },
+  { s: 6.08, e: 6.3, w: "Real" },
+  { s: 6.3, e: 6.7, w: "talk," },
+  { s: 7.04, e: 7.36, w: "Endgame" },
+  { s: 7.36, e: 7.62, w: "tore" },
+  { s: 7.62, e: 8.04, w: "reality" },
+  { s: 8.04, e: 8.36, w: "to" },
+  { s: 8.36, e: 8.64, w: "shit," },
+  { s: 8.88, e: 9.04, w: "and" },
+  { s: 9.04, e: 9.22, w: "Doom" },
+  { s: 9.22, e: 9.46, w: "is" },
+  { s: 9.46, e: 9.54, w: "the" },
+  { s: 9.54, e: 9.76, w: "bill" },
+  { s: 9.76, e: 10.0, w: "coming" },
+  { s: 10.0, e: 10.48, w: "due." },
+  { s: 11.26, e: 11.46, w: "When" },
+  { s: 11.46, e: 11.8, w: "Tony" },
+  { s: 11.8, e: 12.14, w: "snapped" },
+  { s: 12.14, e: 12.38, w: "the" },
+  { s: 12.38, e: 12.68, w: "Infinity" },
+  { s: 12.68, e: 13.22, w: "Stones," },
+  { s: 13.52, e: 13.72, w: "the" },
+  { s: 13.72, e: 13.96, w: "surge" },
+  { s: 13.96, e: 14.4, w: "blasted" },
+  { s: 14.4, e: 14.58, w: "the" },
+  { s: 14.58, e: 14.88, w: "timeline" },
+  { s: 14.88, e: 15.44, w: "apart," },
+  { s: 15.78, e: 16.04, w: "spawning" },
+  { s: 16.04, e: 16.4, w: "wild" },
+  { s: 16.4, e: 16.8, w: "branches" },
+  { s: 16.8, e: 17.14, w: "that" },
+  { s: 17.14, e: 17.4, w: "slammed" },
+  { s: 17.4, e: 17.76, w: "straight" },
+  { s: 17.76, e: 17.98, w: "into" },
+  { s: 17.98, e: 18.24, w: "the" },
+  { s: 18.24, e: 18.5, w: "void." },
+  { s: 19.52, e: 19.68, w: "Loki" },
+  { s: 19.68, e: 20.02, w: "grabbed" },
+  { s: 20.02, e: 20.32, w: "the" },
+  { s: 20.32, e: 20.52, w: "dying" },
+  { s: 20.52, e: 20.82, w: "threads" },
+  { s: 20.82, e: 21.06, w: "and" },
+  { s: 21.06, e: 21.3, w: "tried" },
+  { s: 21.3, e: 21.6, w: "holding" },
+  { s: 21.6, e: 21.88, w: "the" },
+  { s: 21.88, e: 22.26, w: "multiverse" },
+  { s: 22.26, e: 22.74, w: "upright," },
+  { s: 23.04, e: 23.28, w: "keeping" },
+  { s: 23.28, e: 23.68, w: "every" },
+  { s: 23.68, e: 23.94, w: "damn" },
+  { s: 23.94, e: 24.3, w: "universe" },
+  { s: 24.3, e: 24.82, w: "alive," },
+  { s: 25.16, e: 25.34, w: "until" },
+  { s: 25.34, e: 25.82, w: "containment" },
+  { s: 25.82, e: 26.32, w: "failed." },
+  { s: 26.9, e: 27.44, w: "Look" },
+  { s: 27.44, e: 27.66, w: "through" },
+  { s: 27.66, e: 27.88, w: "the" },
+  { s: 27.88, e: 28.14, w: "shard," },
+  { s: 28.5, e: 28.74, w: "without" },
+  { s: 28.74, e: 29.06, w: "the" },
+  { s: 29.06, e: 29.24, w: "Sacred" },
+  { s: 29.24, e: 29.68, w: "Timeline’s" },
+  { s: 29.68, e: 30.28, w: "lock," },
+  { s: 30.58, e: 30.9, w: "Tony's" },
+  { s: 30.9, e: 31.14, w: "own" },
+  { s: 31.14, e: 31.38, w: "armored" },
+  { s: 31.38, e: 31.72, w: "blueprint" },
+  { s: 31.72, e: 32.1, w: "flips" },
+  { s: 32.1, e: 32.4, w: "into" },
+  { s: 32.4, e: 32.8, w: "emerald" },
+  { s: 32.8, e: 33.08, w: "cloaked" },
+  { s: 33.08, e: 33.4, w: "Doctor" },
+  { s: 33.54, e: 33.96, w: "Doom." },
+  { s: 34.7, e: 34.88, w: "Tony" },
+  { s: 34.88, e: 35.14, w: "thought" },
+  { s: 35.14, e: 35.34, w: "he" },
+  { s: 35.34, e: 35.46, w: "won" },
+  { s: 35.46, e: 35.64, w: "the" },
+  { s: 35.64, e: 36.24, w: "Endgame." },
+  { s: 37.02, e: 37.24, w: "Turns" },
+  { s: 37.24, e: 37.48, w: "out" },
+  { s: 37.48, e: 37.64, w: "he" },
+  { s: 37.64, e: 37.84, w: "set" },
+  { s: 37.84, e: 38.04, w: "the" },
+  { s: 38.04, e: 38.26, w: "board," },
+  { s: 38.56, e: 38.68, w: "and" },
+  { s: 38.68, e: 38.9, w: "now" },
+  { s: 38.9, e: 39.2, w: "it's" },
+  { s: 39.2, e: 39.52, w: "Doom's" },
+  { s: 39.52, e: 39.76, w: "fucking" },
+  { s: 39.76, e: 40.12, w: "turn." },
+];
+
+// Group words into punchy 2-4 word karaoke phrases
+function buildPhrases(words) {
+  const phrases = [];
+  let cur = [];
+  for (let i = 0; i < words.length; i++) {
+    const w = words[i];
+    const prev = cur[cur.length - 1];
+    const curTextLen = cur.map((x) => x.w).join(" ").length;
+    const gap = prev ? w.s - prev.e : 0;
+    const prevEndsPunct = prev && /[.,!?;:]$/.test(prev.w);
+    if (cur.length > 0 && (prevEndsPunct || gap > 0.32 || cur.length >= 4 || curTextLen + w.w.length + 1 > 23)) {
+      phrases.push({
+        start: cur[0].s,
+        end: Math.max(cur[cur.length - 1].e + 0.14, cur[0].s + 0.35),
+        words: cur,
+      });
+      cur = [];
+    }
+    cur.push(w);
+  }
+  if (cur.length) {
+    phrases.push({
+      start: cur[0].s,
+      end: Math.min(CUES.duration, cur[cur.length - 1].e + 0.9),
+      words: cur,
+    });
+  }
+  // Avoid gaps flickering between tightly adjacent words inside the same clause
+  for (let i = 0; i < phrases.length - 1; i++) {
+    if (phrases[i + 1].start - phrases[i].end < 0.18) {
+      phrases[i].end = phrases[i + 1].start;
+    } else if (phrases[i].end > phrases[i + 1].start) {
+      phrases[i].end = phrases[i + 1].start;
+    }
+  }
+  return phrases;
+}
+const SUB_PHRASES = buildPhrases(WORDS);
+
+// Word color classification per marvel-3d-unfiltered-shorts spec
+function classifyWordColor(raw) {
+  const clean = raw.toUpperCase().replace(/[^A-Z]/g, "");
+  if (["FUCKING", "SHIT", "DAMN", "FAILED", "FUCK"].includes(clean)) {
+    return { fill: "#FF4757", glow: "rgba(255, 71, 87, 0.85)" };
+  }
+  if (["DOOM", "DOOMS", "LOKI", "EMERALD", "VOID", "MULTIVERSE", "CLOAKED"].includes(clean)) {
+    return { fill: "#58FFAA", glow: "rgba(88, 255, 170, 0.82)" };
+  }
+  if (["TONY", "TONYS", "STARKS", "SNAP", "SNAPPED", "INFINITY", "STONES", "ENDGAME", "BOARD", "THANOS", "SACRED"].includes(clean)) {
+    return { fill: "#FFE278", glow: "rgba(255, 226, 120, 0.85)" };
+  }
+  return { fill: "#FFFFFF", glow: "rgba(255, 255, 255, 0.45)" };
+}
+
+// ---------------------------------------------------------------------------
+// 2. Stage & Three.js Physical World Initialization
+// ---------------------------------------------------------------------------
+const ACTS = [
+  { id: 1, label: "ACT 1 · THE SNAP", accent: "#FFE278", start: 0, end: CUES.t_act2 },
+  { id: 2, label: "ACT 2 · THE TWIST", accent: "#58FFAA", start: CUES.t_act2, end: CUES.t_act3 },
+  { id: 3, label: "ACT 3 · FRACTURE", accent: "#C084FC", start: CUES.t_act3, end: CUES.t_act4 },
+  { id: 4, label: "ACT 4 · CONTAINMENT", accent: "#58FFAA", start: CUES.t_act4, end: CUES.t_act5 },
+  { id: 5, label: "ACT 5 · THE VARIANT", accent: "#FFE278", start: CUES.t_act5, end: CUES.t_act6 },
+  { id: 6, label: "ACT 6 · CHECKMATE", accent: "#58FFAA", start: CUES.t_act6, end: CUES.duration },
+];
+
+const stage = new ExplainerStage({
+  id: "tony-snap-doom",
+  title: "Why Tony Stark's Snap Created Doctor Doom",
+  duration: CUES.duration,
+  fps: 30,
+  aspect: "9:16",
+  bg: "#070912",
+  chapters: ACTS.map((a) => ({ title: a.label, start: a.start, end: a.end })),
+});
+
+const world = createPhysicalWorld("noir-maquette", {
+  floor: false,
+  fov: 48,
+  shadowSpan: 14,
+  exposure: 1.06,
+  fogDensity: 0.012,
+});
+const { renderer, scene, camera, sun, hemi, rim } = world;
+renderer.setClearColor(0x000000, 0);
+
+// ---------------------------------------------------------------------------
+// 3. Shared Materials & Helpers
+// ---------------------------------------------------------------------------
+const rng = createRng(202607);
+
+function stdMat(color, metalness = 0.2, roughness = 0.5, extra = {}) {
+  return new THREE.MeshStandardMaterial({ color, metalness, roughness, ...extra });
+}
+function glowMat(color, intensity = 1.25, extra = {}) {
+  // Clamp extreme intensities so ACES Filmic preserves rich hue instead of blowing out to white
+  const clamped = Math.min(intensity, 1.9);
+  return new THREE.MeshStandardMaterial({
+    color,
+    emissive: new THREE.Color(color),
+    emissiveIntensity: clamped,
+    roughness: 0.28,
+    metalness: 0.08,
+    ...extra,
+  });
+}
+
+// Persistent 3D Starfield drifting in deep space across all acts
+const starCount = 620;
+const starPositions = new Float32Array(starCount * 3);
+const starColors = new Float32Array(starCount * 3);
+const starPalette = [
+  new THREE.Color("#FFFFFF"),
+  new THREE.Color("#FFE278"),
+  new THREE.Color("#58FFAA"),
+  new THREE.Color("#C084FC"),
+  new THREE.Color("#7DD3FC"),
+];
+for (let i = 0; i < starCount; i++) {
+  const rad = 16 + rng() * 34;
+  const theta = rng() * TAU;
+  const phi = Math.acos(2 * rng() - 1);
+  starPositions[i * 3] = rad * Math.sin(phi) * Math.cos(theta);
+  starPositions[i * 3 + 1] = rad * Math.cos(phi) * 0.85 + 1.5;
+  starPositions[i * 3 + 2] = rad * Math.sin(phi) * Math.sin(theta) - 2;
+  const c = starPalette[Math.floor(rng() * starPalette.length)];
+  starColors[i * 3] = c.r;
+  starColors[i * 3 + 1] = c.g;
+  starColors[i * 3 + 2] = c.b;
+}
+const starGeo = new THREE.BufferGeometry();
+starGeo.setAttribute("position", new THREE.BufferAttribute(starPositions, 3));
+starGeo.setAttribute("color", new THREE.BufferAttribute(starColors, 3));
+const starField = new THREE.Points(
+  starGeo,
+  new THREE.PointsMaterial({ size: 0.24, vertexColors: true, transparent: true, opacity: 0.88 })
+);
+scene.add(starField);
+
+// ---------------------------------------------------------------------------
+// 4. Stylized 3D Chibi Character Builders
+// ---------------------------------------------------------------------------
+function buildIronManChibi(opts = {}) {
+  const g = new THREE.Group();
+  const red = stdMat("#C81D25", 0.82, 0.22);
+  const darkRed = stdMat("#7B1018", 0.72, 0.3);
+  const gold = stdMat("#F6C445", 0.92, 0.19);
+  const gun = stdMat("#272D38", 0.8, 0.35);
+  const arcGlow = glowMat("#A5F3FC", 4.2, { emissive: new THREE.Color("#22D3EE") });
+
+  // Legs
+  for (const s of [-1, 1]) {
+    const leg = new THREE.Mesh(new THREE.CapsuleGeometry(0.19, 0.42, 8, 16), red);
+    leg.position.set(s * 0.25, 0.42, 0);
+    leg.castShadow = true;
+    g.add(leg);
+    const knee = new THREE.Mesh(new THREE.SphereGeometry(0.14, 14, 12), gold);
+    knee.position.set(s * 0.25, 0.44, 0.14);
+    g.add(knee);
+    const boot = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.16, 0.44), gold);
+    boot.position.set(s * 0.25, 0.08, 0.08);
+    g.add(boot);
+  }
+
+  // Torso armor
+  const torso = new THREE.Mesh(new THREE.CylinderGeometry(0.56, 0.43, 0.98, 20), red);
+  torso.position.y = 1.24;
+  torso.scale.set(1.06, 1, 0.82);
+  torso.castShadow = true;
+  g.add(torso);
+
+  const belt = new THREE.Mesh(new THREE.CylinderGeometry(0.45, 0.44, 0.16, 18), gold);
+  belt.position.y = 0.84;
+  belt.scale.set(1.02, 1, 0.82);
+  g.add(belt);
+
+  const chestPlate = new THREE.Mesh(new THREE.BoxGeometry(0.68, 0.44, 0.16), gold);
+  chestPlate.position.set(0, 1.4, 0.36);
+  g.add(chestPlate);
+
+  // Arc Reactor proud of chest
+  const arcBezel = new THREE.Mesh(new THREE.TorusGeometry(0.15, 0.036, 12, 24), gun);
+  arcBezel.position.set(0, 1.41, 0.46);
+  g.add(arcBezel);
+  const arcCore = new THREE.Mesh(new THREE.CylinderGeometry(0.125, 0.125, 0.06, 24), arcGlow);
+  arcCore.rotation.x = Math.PI / 2;
+  arcCore.position.set(0, 1.41, 0.47);
+  g.add(arcCore);
+
+  // Pauldrons
+  for (const s of [-1, 1]) {
+    const sh = new THREE.Mesh(new THREE.SphereGeometry(0.26, 18, 14), red);
+    sh.position.set(s * 0.64, 1.56, 0);
+    sh.scale.set(1.08, 0.88, 0.95);
+    g.add(sh);
+    const trim = new THREE.Mesh(new THREE.TorusGeometry(0.21, 0.032, 10, 20), gold);
+    trim.position.set(s * 0.64, 1.52, 0);
+    trim.rotation.y = Math.PI / 2;
+    trim.rotation.x = s * 0.35;
+    g.add(trim);
+  }
+
+  // Left arm (angled power stance)
+  const lArm = new THREE.Group();
+  lArm.position.set(-0.68, 1.48, 0);
+  const lLimb = new THREE.Mesh(new THREE.CapsuleGeometry(0.145, 0.46, 8, 14), red);
+  lLimb.position.y = -0.3;
+  lArm.add(lLimb);
+  const lFist = new THREE.Mesh(new THREE.SphereGeometry(0.16, 16, 14), gold);
+  lFist.position.y = -0.62;
+  lArm.add(lFist);
+  lArm.rotation.z = -0.28;
+  lArm.rotation.x = -0.18;
+  g.add(lArm);
+
+  // Right arm (Nano Infinity Gauntlet raised up!)
+  const rArm = new THREE.Group();
+  rArm.position.set(0.68, 1.48, 0);
+  const rLimb = new THREE.Mesh(new THREE.CapsuleGeometry(0.155, 0.48, 8, 14), red);
+  rLimb.position.y = 0.28;
+  rArm.add(rLimb);
+  const gauntlet = new THREE.Mesh(new THREE.CylinderGeometry(0.2, 0.16, 0.34, 16), gold);
+  gauntlet.position.y = 0.64;
+  rArm.add(gauntlet);
+  const palm = new THREE.Mesh(new THREE.SphereGeometry(0.19, 16, 14), darkRed);
+  palm.position.y = 0.84;
+  rArm.add(palm);
+
+  // 6 Infinity Stones studded around the gauntlet
+  const stoneColors = ["#F59E0B", "#3B82F6", "#A855F7", "#EF4444", "#22C55E", "#FDE047"];
+  const stones = [];
+  stoneColors.forEach((col, i) => {
+    const sm = new THREE.Mesh(
+      new THREE.OctahedronGeometry(0.062, 0),
+      glowMat(col, 4.0)
+    );
+    if (i < 5) {
+      const a = (i / 5) * TAU;
+      sm.position.set(Math.cos(a) * 0.19, 0.72 + Math.sin(a * 2) * 0.04, Math.sin(a) * 0.19);
+    } else {
+      sm.position.set(0, 0.94, 0.04);
+      sm.scale.setScalar(1.3);
+    }
+    rArm.add(sm);
+    stones.push(sm);
+  });
+  rArm.rotation.z = opts.gauntletUp === false ? 0.28 : -0.32;
+  rArm.rotation.x = opts.gauntletUp === false ? -0.1 : -0.45;
+  g.add(rArm);
+
+  // Chibi Helmet Head (oversized for stylized charm!)
+  const headGroup = new THREE.Group();
+  headGroup.position.set(0, 2.24, 0);
+  const helmet = new THREE.Mesh(new THREE.SphereGeometry(0.56, 28, 24), red);
+  helmet.scale.set(0.95, 1.04, 0.96);
+  helmet.castShadow = true;
+  headGroup.add(helmet);
+
+  // Ears
+  for (const s of [-1, 1]) {
+    const ear = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.14, 0.08, 16), gold);
+    ear.rotation.z = Math.PI / 2;
+    ear.position.set(s * 0.51, -0.02, 0);
+    headGroup.add(ear);
+  }
+
+  // Proud gold faceplate mask (smaller radius inside brow frame so no corners clip)
+  const facePlate = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.32, 0.25, 0.64, 24, 1, false, -Math.PI * 0.44, Math.PI * 0.88),
+    gold
+  );
+  facePlate.position.set(0, -0.05, 0.27);
+  headGroup.add(facePlate);
+  const chin = new THREE.Mesh(new THREE.BoxGeometry(0.31, 0.16, 0.16), gold);
+  chin.position.set(0, -0.35, 0.44);
+  headGroup.add(chin);
+  const brow = new THREE.Mesh(new THREE.BoxGeometry(0.56, 0.15, 0.22), red);
+  brow.position.set(0, 0.25, 0.44);
+  headGroup.add(brow);
+  const mouthSlit = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.032, 0.06), gun);
+  mouthSlit.position.set(0, -0.24, 0.54);
+  headGroup.add(mouthSlit);
+
+  // Glowing cyan visor eyes proud of faceplate (vivid cyan without white blowout)
+  const eyeMat = new THREE.MeshBasicMaterial({ color: "#7DD3FC" });
+  for (const s of [-1, 1]) {
+    const eye = new THREE.Mesh(new THREE.BoxGeometry(0.165, 0.06, 0.065), eyeMat);
+    eye.position.set(s * 0.14, 0.06, 0.55);
+    eye.rotation.z = s * -0.14;
+    headGroup.add(eye);
+  }
+  g.add(headGroup);
+
+  g.userData = { rArm, lArm, headGroup, stones, arcCore };
+  return g;
+}
+
+function buildDoctorDoomChibi() {
+  const g = new THREE.Group();
+  const emerald = stdMat("#0F7A4A", 0.12, 0.72, { side: THREE.DoubleSide });
+  const darkEmerald = stdMat("#0A4F30", 0.12, 0.82, { side: THREE.DoubleSide });
+  const steel = stdMat("#C8D2DC", 0.92, 0.2);
+  const darkSteel = stdMat("#47515C", 0.86, 0.3);
+  const gold = stdMat("#E6BC4C", 0.9, 0.22);
+  const eyeGlow = new THREE.MeshBasicMaterial({ color: "#39FF88" });
+
+  // Flowing Rear Cape (theta=0 is +Z, so open the front cleanly by wrapping behind -Z!)
+  const cape = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.5, 1.02, 1.98, 22, 1, true, Math.PI * 0.42, Math.PI * 1.16),
+    darkEmerald
+  );
+  cape.position.set(0, 1.02, -0.16);
+  cape.castShadow = true;
+  g.add(cape);
+
+  // Boots & Armored Legs
+  for (const s of [-1, 1]) {
+    const leg = new THREE.Mesh(new THREE.CapsuleGeometry(0.19, 0.4, 8, 14), darkSteel);
+    leg.position.set(s * 0.24, 0.4, 0);
+    g.add(leg);
+    const boot = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.16, 0.44), steel);
+    boot.position.set(s * 0.24, 0.08, 0.08);
+    g.add(boot);
+  }
+
+  // Armored Torso + Emerald Tunic Tabard
+  const torso = new THREE.Mesh(new THREE.CylinderGeometry(0.55, 0.44, 1.02, 20), darkSteel);
+  torso.position.y = 1.25;
+  torso.scale.set(1.06, 1, 0.84);
+  torso.castShadow = true;
+  g.add(torso);
+
+  const tunic = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.88, 0.14), emerald);
+  tunic.position.set(0, 0.96, 0.37);
+  g.add(tunic);
+
+  const belt = new THREE.Mesh(new THREE.CylinderGeometry(0.46, 0.46, 0.14, 18), stdMat("#3D2B1F", 0.2, 0.7));
+  belt.position.y = 0.88;
+  belt.scale.set(1.05, 1, 0.85);
+  g.add(belt);
+  const buckle = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.18, 0.09), gold);
+  buckle.position.set(0, 0.88, 0.44);
+  g.add(buckle);
+
+  // Iconic twin gold cloak clasps + chest chain
+  for (const s of [-1, 1]) {
+    const clasp = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.12, 0.07, 16), gold);
+    clasp.rotation.x = Math.PI / 2;
+    clasp.position.set(s * 0.42, 1.56, 0.41);
+    g.add(clasp);
+    const pauldron = new THREE.Mesh(new THREE.SphereGeometry(0.28, 18, 14), steel);
+    pauldron.position.set(s * 0.64, 1.58, 0);
+    pauldron.scale.set(1.12, 0.88, 1.0);
+    g.add(pauldron);
+    const cloth = new THREE.Mesh(new THREE.TorusGeometry(0.24, 0.07, 10, 20), emerald);
+    cloth.position.set(s * 0.56, 1.62, 0);
+    cloth.rotation.y = Math.PI / 2;
+    g.add(cloth);
+  }
+  const chainCurve = new THREE.CatmullRomCurve3([
+    new THREE.Vector3(-0.38, 1.54, 0.44),
+    new THREE.Vector3(0, 1.4, 0.5),
+    new THREE.Vector3(0.38, 1.54, 0.44),
+  ]);
+  g.add(new THREE.Mesh(new THREE.TubeGeometry(chainCurve, 16, 0.025, 8, false), gold));
+
+  // Left arm (armored fist lowered)
+  const lArm = new THREE.Group();
+  lArm.position.set(-0.68, 1.48, 0);
+  const lLimb = new THREE.Mesh(new THREE.CapsuleGeometry(0.15, 0.45, 8, 14), darkSteel);
+  lLimb.position.y = -0.3;
+  lArm.add(lLimb);
+  const lFist = new THREE.Mesh(new THREE.SphereGeometry(0.165, 14, 12), steel);
+  lFist.position.y = -0.62;
+  lArm.add(lFist);
+  lArm.rotation.z = -0.26;
+  g.add(lArm);
+
+  // Right arm (raising glowing emerald sorcery orb!)
+  const rArm = new THREE.Group();
+  rArm.position.set(0.68, 1.48, 0.06);
+  const rLimb = new THREE.Mesh(new THREE.CapsuleGeometry(0.15, 0.44, 8, 14), darkSteel);
+  rLimb.position.y = 0.22;
+  rArm.add(rLimb);
+  const rFist = new THREE.Mesh(new THREE.SphereGeometry(0.16, 14, 12), steel);
+  rFist.position.y = 0.56;
+  rArm.add(rFist);
+  const orb = new THREE.Mesh(new THREE.OctahedronGeometry(0.2, 1), glowMat("#10F981", 1.35));
+  orb.position.set(0, 0.9, 0.08);
+  rArm.add(orb);
+  const orbRing = new THREE.Mesh(new THREE.TorusGeometry(0.34, 0.022, 10, 32), new THREE.MeshBasicMaterial({ color: "#58FFAA" }));
+  orbRing.position.copy(orb.position);
+  rArm.add(orbRing);
+  rArm.rotation.x = -0.58;
+  rArm.rotation.z = -0.18;
+  g.add(rArm);
+
+  // Head + Hood pushed BACK so mask & glowing emerald eyes stay 100% proud!
+  const headGroup = new THREE.Group();
+  headGroup.position.set(0, 2.26, 0);
+
+  // Deep rear hood cowl (open front!)
+  const hood = new THREE.Mesh(
+    new THREE.SphereGeometry(0.68, 28, 22, Math.PI * 0.22, Math.PI * 1.56, 0, Math.PI * 0.82),
+    emerald
+  );
+  hood.rotation.y = Math.PI * 0.5;
+  hood.position.set(0, 0.06, -0.14);
+  hood.scale.set(1.06, 1.12, 1.02);
+  headGroup.add(hood);
+
+  // Sculpted hood brim frame circling the mask (sits at z = +0.12, behind mask face at +0.44)
+  const brim = new THREE.Mesh(new THREE.TorusGeometry(0.55, 0.11, 14, 30), emerald);
+  brim.position.set(0, 0.04, 0.12);
+  brim.scale.set(0.96, 1.08, 0.8);
+  headGroup.add(brim);
+
+  // Dark inner shadow core behind mask
+  const innerHead = new THREE.Mesh(new THREE.SphereGeometry(0.46, 20, 18), stdMat("#060A08", 0.2, 0.9));
+  innerHead.position.set(0, 0, 0.02);
+  headGroup.add(innerHead);
+
+  // Proud brushed silver iron mask (well in front of hood brim!)
+  const mask = new THREE.Mesh(new THREE.CylinderGeometry(0.35, 0.29, 0.66, 24, 1, false, -Math.PI * 0.45, Math.PI * 0.9), steel);
+  mask.position.set(0, -0.04, 0.22);
+  headGroup.add(mask);
+
+  const maskBrow = new THREE.Mesh(new THREE.BoxGeometry(0.52, 0.12, 0.16), steel);
+  maskBrow.position.set(0, 0.22, 0.49);
+  headGroup.add(maskBrow);
+
+  // Riveted jaw grill vents
+  for (let i = -2; i <= 2; i++) {
+    const vent = new THREE.Mesh(new THREE.BoxGeometry(0.036, 0.14, 0.06), darkSteel);
+    vent.position.set(i * 0.075, -0.22, 0.54);
+    headGroup.add(vent);
+  }
+  const maskNose = new THREE.Mesh(new THREE.BoxGeometry(0.09, 0.2, 0.11), steel);
+  maskNose.position.set(0, 0.02, 0.56);
+  headGroup.add(maskNose);
+
+  // Dark eye socket strip proud at z=0.51 + glowing emerald eyes proud at z=0.57
+  const eyeSocket = new THREE.Mesh(new THREE.BoxGeometry(0.44, 0.12, 0.06), stdMat("#040706", 0.1, 0.9));
+  eyeSocket.position.set(0, 0.08, 0.51);
+  headGroup.add(eyeSocket);
+
+  for (const s of [-1, 1]) {
+    const eye = new THREE.Mesh(new THREE.BoxGeometry(0.145, 0.068, 0.075), eyeGlow);
+    eye.position.set(s * 0.135, 0.08, 0.565);
+    eye.rotation.z = s * -0.18;
+    headGroup.add(eye);
+  }
+
+  g.add(headGroup);
+  g.userData = { headGroup, rArm, orb, orbRing, cape };
+  return g;
+}
+
+function buildLokiChibi() {
+  const g = new THREE.Group();
+  const robe = stdMat("#0F6B43", 0.15, 0.72, { side: THREE.DoubleSide });
+  const skin = stdMat("#E9C2A6", 0.05, 0.65);
+  const gold = stdMat("#F3C44E", 0.92, 0.2);
+  const hair = stdMat("#14191F", 0.2, 0.75);
+  const eyeGlow = new THREE.MeshBasicMaterial({ color: "#39FF88" });
+
+  // Cape wrapped cleanly behind Loki (-Z) so front tunic & boots show!
+  const cape = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.46, 1.05, 1.88, 22, 1, true, Math.PI * 0.42, Math.PI * 1.16),
+    stdMat("#0A4930", 0.15, 0.8, { side: THREE.DoubleSide })
+  );
+  cape.position.set(0, 0.96, -0.15);
+  g.add(cape);
+
+  for (const s of [-1, 1]) {
+    const leg = new THREE.Mesh(new THREE.CapsuleGeometry(0.16, 0.36, 8, 12), stdMat("#14221C", 0.4, 0.6));
+    leg.position.set(s * 0.2, 0.34, 0);
+    g.add(leg);
+  }
+
+  const torso = new THREE.Mesh(new THREE.CylinderGeometry(0.46, 0.4, 1.06, 18), robe);
+  torso.position.y = 1.2;
+  g.add(torso);
+  const chestV = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.72, 0.14), gold);
+  chestV.position.set(0, 1.24, 0.43);
+  g.add(chestV);
+  const collar = new THREE.Mesh(new THREE.TorusGeometry(0.36, 0.06, 10, 22), gold);
+  collar.rotation.x = Math.PI / 2;
+  collar.position.y = 1.72;
+  g.add(collar);
+
+  // Arms stretched wide grasping glowing timeline threads!
+  for (const s of [-1, 1]) {
+    const arm = new THREE.Mesh(new THREE.CapsuleGeometry(0.125, 0.62, 8, 14), robe);
+    arm.position.set(s * 0.76, 1.66, 0.16);
+    arm.rotation.z = s * -1.08;
+    arm.rotation.x = -0.35;
+    g.add(arm);
+    const aura = new THREE.Mesh(new THREE.SphereGeometry(0.17, 16, 14), glowMat("#39FF88", 1.5));
+    aura.position.set(s * 1.12, 1.86, 0.28);
+    g.add(aura);
+  }
+
+  // Head + sweeping horned golden crown (seated ABOVE brow so face is 100% clear!)
+  const head = new THREE.Mesh(new THREE.SphereGeometry(0.46, 24, 20), skin);
+  head.position.set(0, 2.2, 0);
+  g.add(head);
+  const hairCap = new THREE.Mesh(new THREE.SphereGeometry(0.49, 20, 16, 0, TAU, 0, Math.PI * 0.48), hair);
+  hairCap.position.set(0, 2.3, -0.05);
+  g.add(hairCap);
+  const crown = new THREE.Mesh(new THREE.TorusGeometry(0.45, 0.06, 12, 26), gold);
+  crown.rotation.x = Math.PI / 2 + 0.08;
+  crown.position.set(0, 2.48, 0.02);
+  g.add(crown);
+
+  for (const s of [-1, 1]) {
+    const hornCurve = new THREE.CatmullRomCurve3([
+      new THREE.Vector3(s * 0.34, 2.52, 0.22),
+      new THREE.Vector3(s * 0.74, 2.94, 0.36),
+      new THREE.Vector3(s * 0.92, 3.52, 0.16),
+      new THREE.Vector3(s * 0.56, 3.82, -0.18),
+    ]);
+    g.add(new THREE.Mesh(new THREE.TubeGeometry(hornCurve, 24, 0.08, 10, false), gold));
+    const eye = new THREE.Mesh(new THREE.SphereGeometry(0.065, 12, 10), eyeGlow);
+    eye.position.set(s * 0.15, 2.18, 0.42);
+    g.add(eye);
+  }
+
+  return g;
+}
+
+// ---------------------------------------------------------------------------
+// 5. Build All 6 3D Act Groups
+// ---------------------------------------------------------------------------
+
+// === ACT 1: Iron Man Snap Hook ===
+const act1 = new THREE.Group();
+const tonyHero = buildIronManChibi({ gauntletUp: true });
+tonyHero.position.y = 0.25;
+act1.add(tonyHero);
+
+// Circular Stark reactor pedestal
+const plinth = new THREE.Mesh(new THREE.CylinderGeometry(2.3, 2.65, 0.42, 36), stdMat("#141926", 0.72, 0.32));
+plinth.position.y = 0.04;
+plinth.receiveShadow = true;
+act1.add(plinth);
+const plinthRing = new THREE.Mesh(new THREE.TorusGeometry(2.34, 0.055, 12, 48), glowMat("#FFE278", 2.8));
+plinthRing.rotation.x = Math.PI / 2;
+plinthRing.position.y = 0.24;
+act1.add(plinthRing);
+const innerRing = new THREE.Mesh(new THREE.TorusGeometry(1.5, 0.038, 10, 40), glowMat("#38BDF8", 2.6));
+innerRing.rotation.x = Math.PI / 2;
+innerRing.position.y = 0.26;
+act1.add(innerRing);
+
+// Floating holographic HUD rings behind Tony
+const hudRings = [];
+for (let i = 0; i < 3; i++) {
+  const hr = new THREE.Mesh(
+    new THREE.TorusGeometry(2.6 + i * 0.75, 0.024 + i * 0.006, 8, 64),
+    glowMat(i === 1 ? "#38BDF8" : "#FFE278", 2.1, { transparent: true, opacity: 0.72 })
+  );
+  hr.position.set(0, 2.1, -0.6);
+  act1.add(hr);
+  hudRings.push(hr);
+}
+
+// Expanding sleek golden-white snap shockwave ring
+const snapWave = new THREE.Mesh(
+  new THREE.TorusGeometry(0.55, 0.028, 14, 72),
+  new THREE.MeshBasicMaterial({ color: "#FFE278", transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending })
+);
+snapWave.position.set(0.95, 2.6, 0.4);
+act1.add(snapWave);
+
+const act1Light = new THREE.PointLight("#FFE278", 16, 18);
+act1Light.position.set(2.2, 3.6, 3.2);
+act1.add(act1Light);
+const act1Cyan = new THREE.PointLight("#38BDF8", 12, 14);
+act1Cyan.position.set(-2.4, 1.8, 2.2);
+act1.add(act1Cyan);
+
+// Orbiting energy debris shards framing Tony (never blocking face!)
+const debris1 = [];
+for (let i = 0; i < 16; i++) {
+  const m = new THREE.Mesh(
+    new THREE.OctahedronGeometry(0.11 + (i % 3) * 0.035, 0),
+    i % 2 === 0 ? glowMat("#FACC15", 1.35) : stdMat("#C81D25", 0.85, 0.25)
+  );
+  act1.add(m);
+  debris1.push({ mesh: m, a0: (i / 16) * TAU, r: 2.75 + (i % 3) * 0.55, y0: 0.9 + (i % 5) * 0.65, spd: 0.42 + (i % 3) * 0.16 });
+}
+scene.add(act1);
+
+// === ACT 2: Doctor Doom Emerald Hall ===
+const act2 = new THREE.Group();
+const doomHall = buildDoctorDoomChibi();
+doomHall.position.y = 0.35;
+act2.add(doomHall);
+
+// Raised hexagonal obsidian dais + glowing emerald runes
+const dais = new THREE.Mesh(new THREE.CylinderGeometry(2.5, 3.1, 0.45, 6), stdMat("#131B1A", 0.48, 0.62));
+dais.position.y = 0.12;
+act2.add(dais);
+const hallFloor = new THREE.Mesh(new THREE.CylinderGeometry(11, 11, 0.2, 32), stdMat("#0B1110", 0.3, 0.78));
+hallFloor.position.y = -0.1;
+act2.add(hallFloor);
+
+for (let i = 0; i < 2; i++) {
+  const rune = new THREE.Mesh(
+    new THREE.TorusGeometry(2.8 + i * 1.4, 0.048, 10, 48),
+    new THREE.MeshBasicMaterial({ color: i === 0 ? "#39FF88" : "#10B981" })
+  );
+  rune.rotation.x = Math.PI / 2;
+  rune.position.y = 0.03 + i * 0.01;
+  act2.add(rune);
+}
+
+// 8 tall carved cathedral pillars framing the moody emerald hall
+const pillarMat = stdMat("#1A2221", 0.22, 0.76);
+for (let i = 0; i < 8; i++) {
+  const a = (i / 8) * TAU + Math.PI / 8;
+  const dist = 5.4;
+  const p = new THREE.Mesh(new THREE.CylinderGeometry(0.46, 0.56, 11, 8), pillarMat);
+  p.position.set(Math.cos(a) * dist, 5.2, Math.sin(a) * dist);
+  act2.add(p);
+  const strip = new THREE.Mesh(new THREE.BoxGeometry(0.08, 7.6, 0.08), new THREE.MeshBasicMaterial({ color: "#22E57A" }));
+  strip.position.set(Math.cos(a) * (dist - 0.52), 4.0, Math.sin(a) * (dist - 0.52));
+  strip.lookAt(0, 4.0, 0);
+  act2.add(strip);
+}
+
+// 10 levitating vivid emerald crystalline shards
+const crystals = [];
+for (let i = 0; i < 10; i++) {
+  const cr = new THREE.Mesh(
+    new THREE.OctahedronGeometry(0.26 + (i % 3) * 0.08, 0),
+    stdMat("#10B981", 0.35, 0.16, { emissive: new THREE.Color("#00D96F"), emissiveIntensity: 0.95, transparent: true, opacity: 0.92 })
+  );
+  cr.scale.set(0.65, 1.55, 0.65);
+  act2.add(cr);
+  crystals.push({ mesh: cr, a0: (i / 10) * TAU, r: 2.65 + (i % 2) * 0.95, y0: 1.5 + (i % 3) * 0.95 });
+}
+const act2Light = new THREE.PointLight("#39FF88", 20, 18);
+act2Light.position.set(0, 2.8, 3.0);
+act2.add(act2Light);
+const act2Flare = new THREE.PointLight("#FF4757", 0, 16);
+act2Flare.position.set(-2.5, 1.4, 2.5);
+act2.add(act2Flare);
+scene.add(act2);
+
+// === ACT 3: 3D Timeline Helix Fly-Through ===
+const act3 = new THREE.Group();
+// Twin Sacred Timeline rich gold helix tubes stretching z = +12 down to z = -22
+for (const side of [-1, 1]) {
+  const pts = [];
+  for (let i = 0; i <= 80; i++) {
+    const u = i / 80;
+    const z = lerp(12, -24, u);
+    const angle = u * TAU * 3.4 + (side > 0 ? Math.PI : 0);
+    const radius = 1.75 + smoothstep(0.25, 0.9, u) * 1.15;
+    pts.push(new THREE.Vector3(Math.cos(angle) * radius, Math.sin(angle) * radius + 1.2, z));
+  }
+  const tube = new THREE.Mesh(
+    new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), 140, 0.095, 10, false),
+    new THREE.MeshBasicMaterial({ color: "#F5C542" })
+  );
+  act3.add(tube);
+}
+
+// 16 wild branching fracture tubes exploding radially into the void
+const branchColors = ["#22E57A", "#A855F7", "#FF4757", "#38BDF8"];
+const branchMeshes = [];
+for (let i = 0; i < 16; i++) {
+  const a = (i / 16) * TAU;
+  const zStart = lerp(5, -14, (i % 5) / 4.5);
+  const pts = [
+    new THREE.Vector3(Math.cos(a) * 1.25, Math.sin(a) * 1.25 + 1.2, zStart),
+    new THREE.Vector3(Math.cos(a + 0.35) * 3.2, Math.sin(a + 0.35) * 3.0 + 1.2, zStart - 3.0),
+    new THREE.Vector3(Math.cos(a + 0.8) * 6.5, Math.sin(a + 0.8) * 5.8 + 1.2, zStart - 7.5),
+  ];
+  const m = new THREE.Mesh(
+    new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), 42, 0.068, 8, false),
+    new THREE.MeshBasicMaterial({ color: branchColors[i % branchColors.length] })
+  );
+  act3.add(m);
+  branchMeshes.push(m);
+}
+
+// Void portal vortex ring at the end of the tunnel
+const voidPortal = new THREE.Mesh(new THREE.TorusGeometry(4.2, 0.24, 16, 64), new THREE.MeshBasicMaterial({ color: "#A855F7" }));
+voidPortal.position.set(0, 1.2, -23.5);
+act3.add(voidPortal);
+const voidCore = new THREE.Mesh(new THREE.CircleGeometry(3.9, 48), stdMat("#090412", 0.2, 0.9, { emissive: new THREE.Color("#2E1065"), emissiveIntensity: 0.7 }));
+voidCore.position.set(0, 1.2, -23.7);
+act3.add(voidCore);
+
+// Racing glowing energy pulses along helix
+const pulses = [];
+for (let i = 0; i < 28; i++) {
+  const p = new THREE.Mesh(
+    new THREE.SphereGeometry(0.16, 12, 10),
+    new THREE.MeshBasicMaterial({ color: i % 3 === 0 ? "#FFE278" : branchColors[i % branchColors.length] })
+  );
+  act3.add(p);
+  pulses.push({ mesh: p, offset: i / 28, side: i % 2 === 0 ? 1 : -1 });
+}
+const act3Light = new THREE.PointLight("#C084FC", 16, 28);
+act3Light.position.set(0, 2, -6);
+act3.add(act3Light);
+scene.add(act3);
+
+// === ACT 4: Loki's Throne Room & FAILED Stamp ===
+const act4 = new THREE.Group();
+const loki = buildLokiChibi();
+loki.position.set(0, 0.85, 0.05);
+act4.add(loki);
+
+// Tiered circular citadel stone dais
+for (let i = 0; i < 3; i++) {
+  const step = new THREE.Mesh(
+    new THREE.CylinderGeometry(2.6 + i * 1.1, 2.85 + i * 1.1, 0.36, 24),
+    stdMat("#151C1B", 0.3, 0.72)
+  );
+  step.position.y = 0.65 - i * 0.36;
+  act4.add(step);
+}
+// High carved throne behind Loki
+const throneBack = new THREE.Mesh(new THREE.BoxGeometry(1.75, 3.8, 0.42), stdMat("#1F2A27", 0.55, 0.45));
+throneBack.position.set(0, 2.45, -0.82);
+act4.add(throneBack);
+const throneTrim = new THREE.Mesh(new THREE.TorusGeometry(0.95, 0.08, 12, 32), stdMat("#F3C44E", 0.9, 0.22));
+throneTrim.position.set(0, 3.45, -0.62);
+act4.add(throneTrim);
+
+// 18 glowing Yggdrasil timeline branches sweeping upward behind the throne
+const yggBranches = [];
+for (let i = 0; i < 18; i++) {
+  const spread = ((i / 17) - 0.5) * 2.0;
+  const pts = [
+    new THREE.Vector3(spread > 0 ? 1.12 : -1.12, 2.65, 0.25),
+    new THREE.Vector3(spread * 2.65, 3.9 + Math.abs(spread) * 0.6, -1.2),
+    new THREE.Vector3(spread * 5.0, 6.4 + (i % 3) * 0.9, -2.5 - Math.abs(spread) * 1.2),
+  ];
+  const baseCol = i % 3 === 0 ? "#EAB308" : "#10B981";
+  const br = new THREE.Mesh(
+    new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), 36, 0.068, 8, false),
+    new THREE.MeshBasicMaterial({ color: baseCol })
+  );
+  br.userData.baseCol = baseCol;
+  act4.add(br);
+  yggBranches.push(br);
+}
+
+// 14 floating multiverse orbs orbiting Loki (wide ring so they never block his face!)
+const multiOrbs = [];
+for (let i = 0; i < 14; i++) {
+  const col = ["#22E57A", "#F5C542", "#38BDF8", "#C084FC"][i % 4];
+  const orb = new THREE.Mesh(
+    new THREE.SphereGeometry(0.24 + (i % 3) * 0.07, 20, 16),
+    stdMat(col, 0.2, 0.25, { emissive: new THREE.Color(col), emissiveIntensity: 0.9, transparent: true, opacity: 0.88 })
+  );
+  act4.add(orb);
+  multiOrbs.push({ mesh: orb, a0: (i / 14) * TAU, r: 3.85 + (i % 3) * 0.85, y0: 1.7 + (i % 4) * 1.0 });
+}
+const act4Light = new THREE.PointLight("#39FF88", 20, 20);
+act4Light.position.set(0, 3.5, 3.5);
+act4.add(act4Light);
+const act4Red = new THREE.PointLight("#FF2E43", 0, 22);
+act4Red.position.set(0, 4.2, 4.2);
+act4.add(act4Red);
+scene.add(act4);
+
+// === ACT 5: Origin & 180-Degree Prism Shard Spin (Tony <-> Doom) ===
+const act5 = new THREE.Group();
+// Towering translucent glowing octahedron crystal shard splitting the two halves
+const shardCore = new THREE.Mesh(
+  new THREE.OctahedronGeometry(1.15, 0),
+  new THREE.MeshPhysicalMaterial({
+    color: "#10B981",
+    emissive: new THREE.Color("#00D96F"),
+    emissiveIntensity: 0.9,
+    metalness: 0.15,
+    roughness: 0.08,
+    transmission: 0.55,
+    transparent: true,
+    opacity: 0.84,
+  })
+);
+shardCore.position.set(0, 1.85, 0);
+shardCore.scale.set(0.85, 2.55, 0.22);
+act5.add(shardCore);
+
+const shardEdge = new THREE.Mesh(
+  new THREE.TorusGeometry(2.15, 0.04, 10, 48),
+  new THREE.MeshBasicMaterial({ color: "#F5C542" })
+);
+shardEdge.position.set(0, 1.85, 0);
+act5.add(shardEdge);
+
+// Front side (+Z): Iron Man chibi
+const tonySpin = buildIronManChibi({ gauntletUp: true });
+tonySpin.position.set(0, 0.25, 1.55);
+act5.add(tonySpin);
+
+// Opposite side (-Z): Doctor Doom chibi facing outward (-Z)
+const doomSpin = buildDoctorDoomChibi();
+doomSpin.position.set(0, 0.25, -1.55);
+doomSpin.rotation.y = Math.PI;
+act5.add(doomSpin);
+
+// Split pedestal
+const spinBase = new THREE.Mesh(new THREE.CylinderGeometry(2.6, 2.9, 0.35, 32), stdMat("#151923", 0.7, 0.3));
+spinBase.position.y = 0.06;
+act5.add(spinBase);
+const spinLightGold = new THREE.PointLight("#FFE278", 16, 16);
+spinLightGold.position.set(0, 2.8, 4.4);
+act5.add(spinLightGold);
+const spinLightGreen = new THREE.PointLight("#39FF88", 20, 16);
+spinLightGreen.position.set(0, 2.8, -4.4);
+act5.add(spinLightGreen);
+scene.add(act5);
+
+// === ACT 6: Metallic Gold & Cosmic Violet 8x8 Chessboard Checkmate Finale ===
+const act6 = new THREE.Group();
+const tileSize = 1.02;
+const boardMatGold = stdMat("#E2B442", 0.88, 0.22);
+const boardMatViolet = stdMat("#3D1E73", 0.6, 0.3, { emissive: new THREE.Color("#240F4B"), emissiveIntensity: 0.42 });
+const boardFrame = new THREE.Mesh(new THREE.BoxGeometry(8.95, 0.46, 8.95), stdMat("#14111F", 0.78, 0.3));
+boardFrame.position.y = -0.24;
+act6.add(boardFrame);
+const boardRim = new THREE.Mesh(new THREE.BoxGeometry(9.12, 0.09, 9.12), new THREE.MeshBasicMaterial({ color: "#22E57A" }));
+boardRim.position.y = -0.02;
+act6.add(boardRim);
+
+for (let r = 0; r < 8; r++) {
+  for (let c = 0; c < 8; c++) {
+    const isGold = (r + c) % 2 === 0;
+    const sq = new THREE.Mesh(
+      new THREE.BoxGeometry(tileSize - 0.03, 0.14, tileSize - 0.03),
+      isGold ? boardMatGold : boardMatViolet
+    );
+    sq.position.set((c - 3.5) * tileSize, 0.06, (r - 3.5) * tileSize);
+    sq.receiveShadow = true;
+    act6.add(sq);
+  }
+}
+
+function buildChessPiece(kind, color, emissiveColor) {
+  const g = new THREE.Group();
+  const mat = stdMat(color, 0.86, 0.22);
+  const em = new THREE.MeshBasicMaterial({ color: emissiveColor });
+  const base = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.38, 0.22, 18), mat);
+  base.position.y = 0.11;
+  g.add(base);
+  const bodyH = kind === "king" ? 1.15 : kind === "queen" ? 0.96 : kind === "rook" ? 0.72 : 0.56;
+  const stem = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.28, bodyH, 16), mat);
+  stem.position.y = 0.22 + bodyH * 0.5;
+  g.add(stem);
+  const neck = new THREE.Mesh(new THREE.TorusGeometry(0.22, 0.04, 10, 20), em);
+  neck.rotation.x = Math.PI / 2;
+  neck.position.y = 0.24 + bodyH;
+  g.add(neck);
+  if (kind === "king") {
+    const crown = new THREE.Mesh(new THREE.CylinderGeometry(0.26, 0.2, 0.28, 8), mat);
+    crown.position.y = 0.4 + bodyH;
+    g.add(crown);
+    const crossV = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.34, 0.08), em);
+    crossV.position.y = 0.68 + bodyH;
+    g.add(crossV);
+    const crossH = new THREE.Mesh(new THREE.BoxGeometry(0.26, 0.08, 0.08), em);
+    crossH.position.y = 0.72 + bodyH;
+    g.add(crossH);
+  } else if (kind === "queen") {
+    const orb = new THREE.Mesh(new THREE.OctahedronGeometry(0.2, 0), em);
+    orb.position.y = 0.42 + bodyH;
+    g.add(orb);
+  } else if (kind === "rook") {
+    const cap = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.24, 0.2, 6), mat);
+    cap.position.y = 0.32 + bodyH;
+    g.add(cap);
+  } else {
+    const cap = new THREE.Mesh(new THREE.SphereGeometry(0.2, 16, 14), mat);
+    cap.position.y = 0.34 + bodyH;
+    g.add(cap);
+  }
+  return g;
+}
+
+// Fallen/challenged Stark King piece (crimson-gold)
+const starkKing = buildChessPiece("king", "#C81D25", "#FFE278");
+starkKing.position.set(-0.5, 0.13, 1.55);
+act6.add(starkKing);
+
+// Advancing Doom King piece (gunmetal-emerald)
+const doomKing = buildChessPiece("king", "#182422", "#39FF88");
+doomKing.scale.setScalar(1.22);
+doomKing.position.set(0.5, 0.13, -1.55);
+act6.add(doomKing);
+
+// Supporting pieces across the 8x8 board
+const piecePlacements = [
+  ["rook", "#C81D25", "#FFE278", -3.0, 3.0],
+  ["queen", "#F5C542", "#38BDF8", 2.0, 2.5],
+  ["pawn", "#C81D25", "#FFE278", -1.5, 2.5],
+  ["pawn", "#C81D25", "#FFE278", 0.5, 3.0],
+  ["pawn", "#C81D25", "#FFE278", 3.0, 1.5],
+  ["rook", "#182422", "#39FF88", -3.0, -3.0],
+  ["rook", "#182422", "#39FF88", 3.0, -3.0],
+  ["queen", "#182422", "#39FF88", -1.5, -2.5],
+  ["pawn", "#182422", "#39FF88", -0.5, -1.5],
+  ["pawn", "#182422", "#39FF88", 1.5, -1.5],
+  ["pawn", "#182422", "#39FF88", 2.5, -0.5],
+];
+piecePlacements.forEach(([k, col, em, x, z]) => {
+  const pc = buildChessPiece(k, col, em);
+  pc.position.set(x * tileSize, 0.13, z * tileSize);
+  act6.add(pc);
+});
+
+// Towering Doctor Doom looming beyond the chessboard horizon!
+const doomFinale = buildDoctorDoomChibi();
+doomFinale.scale.setScalar(1.55);
+doomFinale.position.set(0, 0.45, -5.6);
+act6.add(doomFinale);
+
+// Checkmate emerald shockwave expanding cleanly across the board
+const checkWave = new THREE.Mesh(
+  new THREE.TorusGeometry(0.6, 0.032, 12, 72),
+  new THREE.MeshBasicMaterial({ color: "#39FF88", transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending })
+);
+checkWave.rotation.x = Math.PI / 2;
+checkWave.position.set(0.5, 0.24, 0.4);
+act6.add(checkWave);
+
+const act6Gold = new THREE.PointLight("#FFE278", 22, 24);
+act6Gold.position.set(-4.2, 6.2, 4.5);
+act6.add(act6Gold);
+const act6Green = new THREE.PointLight("#39FF88", 26, 26);
+act6Green.position.set(2.5, 6.0, -4.5);
+act6.add(act6Green);
+scene.add(act6);
+
+// ---------------------------------------------------------------------------
+// 6. Backdrop Gradients & 2D Overlay Helpers
+// ---------------------------------------------------------------------------
+const ACT_BACKDROPS = {
+  1: ["#0D0A1B", "#26121A", "rgba(255, 196, 70, 0.24)"],
+  2: ["#061310", "#0C211B", "rgba(88, 255, 170, 0.20)"],
+  3: ["#0B071C", "#1B0B32", "rgba(168, 85, 247, 0.26)"],
+  4: ["#071216", "#0D2421", "rgba(88, 255, 170, 0.22)"],
+  5: ["#0C101C", "#0B1D1A", "rgba(255, 226, 120, 0.18)"],
+  6: ["#0D071D", "#1E1038", "rgba(88, 255, 170, 0.22)"],
+};
+
+function drawBackdrop(ctx, W, H, actId, redFlash = 0) {
+  const [topC, botC, radC] = ACT_BACKDROPS[actId] || ACT_BACKDROPS[1];
+  const bg = ctx.createLinearGradient(0, 0, 0, H);
+  bg.addColorStop(0, topC);
+  bg.addColorStop(1, botC);
+  ctx.fillStyle = bg;
+  ctx.fillRect(0, 0, W, H);
+
+  const glow = ctx.createRadialGradient(W * 0.5, H * 0.42, 40, W * 0.5, H * 0.42, W * 0.72);
+  glow.addColorStop(0, redFlash > 0.05 ? `rgba(255, 45, 70, ${(0.38 * redFlash).toFixed(3)})` : radC);
+  glow.addColorStop(1, "rgba(0,0,0,0)");
+  ctx.fillStyle = glow;
+  ctx.fillRect(0, 0, W, H);
+}
+
+function drawVignettes(ctx, W, H) {
+  const topG = ctx.createLinearGradient(0, 0, 0, H * 0.22);
+  topG.addColorStop(0, "rgba(4, 6, 12, 0.80)");
+  topG.addColorStop(1, "rgba(4, 6, 12, 0)");
+  ctx.fillStyle = topG;
+  ctx.fillRect(0, 0, W, H * 0.22);
+
+  const botG = ctx.createLinearGradient(0, H * 0.68, 0, H);
+  botG.addColorStop(0, "rgba(4, 6, 12, 0)");
+  botG.addColorStop(1, "rgba(4, 6, 12, 0.90)");
+  ctx.fillStyle = botG;
+  ctx.fillRect(0, H * 0.68, W, H * 0.32);
+}
+
+function drawFailedStamp(st, t) {
+  const dt = t - CUES.t_failed;
+  if (dt < 0 || t >= CUES.t_act5 + 0.12) return;
+  const ctx = st.ctx;
+  const W = st.W || 1080;
+  const H = st.H || 1920;
+
+  const p = clamp(dt / 0.16, 0, 1);
+  const scale = lerp(2.5, 1.0, Easing.easeOutCubic(p)) + Math.sin(dt * 42) * Math.exp(-dt * 12) * 0.08;
+  const fadeOut = 1 - smoothstep(CUES.t_act5 - 0.18, CUES.t_act5 + 0.1, t);
+
+  ctx.save();
+  ctx.globalAlpha = clamp(p * 1.4, 0, 1) * fadeOut;
+  ctx.translate(W * 0.5, H * 0.45);
+  ctx.rotate(-0.18);
+  ctx.scale(scale, scale);
+
+  const bw = 560;
+  const bh = 188;
+  ctx.fillStyle = "rgba(35, 4, 10, 0.78)";
+  ctx.beginPath();
+  ctx.roundRect(-bw / 2, -bh / 2, bw, bh, 20);
+  ctx.fill();
+
+  ctx.strokeStyle = "#FF3B4E";
+  ctx.lineWidth = 14;
+  ctx.strokeRect(-bw / 2 + 12, -bh / 2 + 12, bw - 24, bh - 24);
+  ctx.lineWidth = 5;
+  ctx.strokeRect(-bw / 2 + 26, -bh / 2 + 26, bw - 52, bh - 52);
+
+  ctx.shadowColor = "rgba(255, 59, 78, 0.9)";
+  ctx.shadowBlur = 24;
+  ctx.fillStyle = "#FF3B4E";
+  ctx.font = '900 114px "Inter", "Inter Display", "Liberation Sans", sans-serif';
+  ctx.textAlign = "center";
+  ctx.textBaseline = "middle";
+  ctx.fillText("FAILED", 0, -6);
+
+  ctx.shadowBlur = 0;
+  ctx.font = '800 25px "Inter", "Liberation Sans", sans-serif';
+  ctx.fillStyle = "#FFD1D6";
+  ctx.fillText("MULTIVERSE CONTAINMENT LOST", 0, 60);
+  ctx.restore();
+}
+
+function drawKaraokeSubtitles(st, t) {
+  const ctx = st.ctx;
+  const W = st.W || 1080;
+  const H = st.H || 1920;
+
+  const phrase = SUB_PHRASES.find((p) => t >= p.start - 0.04 && t < p.end);
+  if (!phrase) return;
+
+  const enter = Easing.easeOutCubic(clamp((t - phrase.start) / 0.07, 0, 1));
+  const exit = Easing.easeOutCubic(clamp((phrase.end - t) / 0.05, 0, 1));
+  const alpha = Math.max(0.86, Math.min(enter, exit));
+  const yCenter = H * 0.79;
+
+  let fontSize = 66;
+  const fontFamily = '"Inter", "Inter Display", "Liberation Sans", Arial, sans-serif';
+  const spaceMult = 1.65;
+  ctx.save();
+  ctx.font = `900 ${fontSize}px ${fontFamily}`;
+
+  const measurePhrase = (sz) => {
+    ctx.font = `900 ${sz}px ${fontFamily}`;
+    const spaceW = ctx.measureText(" ").width * spaceMult;
+    const widths = phrase.words.map((w) => ctx.measureText(w.w.toUpperCase()).width);
+    const totalW = widths.reduce((a, b) => a + b, 0) + spaceW * Math.max(0, widths.length - 1);
+    return { widths, spaceW, totalW };
+  };
+
+  let layout = measurePhrase(fontSize);
+  const maxInnerW = W - 168;
+  if (layout.totalW > maxInnerW) {
+    fontSize = Math.max(40, Math.floor(fontSize * (maxInnerW / layout.totalW)));
+    layout = measurePhrase(fontSize);
+  }
+
+  const padX = 42;
+  const padY = 26;
+  const pillW = layout.totalW + padX * 2;
+  const pillH = fontSize + padY * 2;
+
+  ctx.globalAlpha = alpha;
+  // Frosted rounded pill
+  ctx.beginPath();
+  ctx.roundRect(W / 2 - pillW / 2, yCenter - pillH / 2, pillW, pillH, 28);
+  ctx.fillStyle = "rgba(6, 9, 16, 0.84)";
+  ctx.fill();
+  ctx.strokeStyle = "rgba(255, 226, 120, 0.35)";
+  ctx.lineWidth = 3;
+  ctx.stroke();
+
+  let cursorX = W / 2 - layout.totalW / 2;
+  ctx.textAlign = "center";
+  ctx.textBaseline = "middle";
+  ctx.lineJoin = "round";
+
+  phrase.words.forEach((w, idx) => {
+    const ww = layout.widths[idx];
+    const wx = cursorX + ww / 2;
+    const upper = w.w.toUpperCase();
+    const isActive = t >= w.s - 0.02 && t <= w.e + 0.08;
+    const isPast = t > w.e + 0.08;
+    const palette = classifyWordColor(upper);
+    const isSpecial = palette.fill !== "#FFFFFF";
+
+    ctx.save();
+    ctx.translate(wx, yCenter + (isActive ? -4 : 0));
+    const pop = isActive ? 1.06 : 1.0;
+    ctx.scale(pop, pop);
+    ctx.font = `900 ${fontSize}px ${fontFamily}`;
+
+    // Heavy crisp outline
+    ctx.strokeStyle = "#05070C";
+    ctx.lineWidth = 14;
+    ctx.strokeText(upper, 0, 0);
+
+    // Glow on active or keyword words
+    if (isActive || isSpecial) {
+      ctx.shadowColor = isActive ? palette.glow : "rgba(0,0,0,0.6)";
+      ctx.shadowBlur = isActive ? 26 : 10;
+    }
+
+    ctx.fillStyle = isActive
+      ? palette.fill
+      : isSpecial
+        ? palette.fill
+        : isPast
+          ? "rgba(255,255,255,0.88)"
+          : "rgba(226,232,240,0.72)";
+    ctx.fillText(upper, 0, 0);
+    ctx.restore();
+
+    cursorX += ww + layout.spaceW;
+  });
+
+  // Register single pill bounding box cleanly for readcheck QA
+  st.frameTexts.push({
+    text: phrase.words.map((w) => w.w.toUpperCase()).join(" "),
+    role: "caption",
+    x0: Math.round(W / 2 - pillW / 2),
+    y0: Math.round(yCenter - pillH / 2),
+    x1: Math.round(W / 2 + pillW / 2),
+    y1: Math.round(yCenter + pillH / 2),
+    alpha: Number(alpha.toFixed(2)),
+  });
+
+  ctx.restore();
+}
+
+// ---------------------------------------------------------------------------
+// 7. Main Deterministic Render Loop
+// ---------------------------------------------------------------------------
+function activeActFor(t) {
+  if (t < CUES.t_act2) return 1;
+  if (t < CUES.t_act3) return 2;
+  if (t < CUES.t_act4) return 3;
+  if (t < CUES.t_act5) return 4;
+  if (t < CUES.t_act6) return 5;
+  return 6;
+}
+
+stage.start((t, st) => {
+  const ctx = st.ctx;
+  const W = st.W || st.w || 1080;
+  const H = st.H || st.h || 1920;
+
+  // Explicit 9:16 WebGL sizing (prevents half-screen portrait viewport bug)
+  const targetFov = st.isPortrait ? 48 : 38;
+  if (
+    world.canvas.width !== W ||
+    world.canvas.height !== H ||
+    Math.abs(camera.aspect - W / H) > 0.001 ||
+    camera.fov !== targetFov
+  ) {
+    renderer.setSize(W, H, false);
+    camera.aspect = W / H;
+    camera.fov = targetFov;
+    camera.updateProjectionMatrix();
+  }
+
+  const actId = activeActFor(t);
+  act1.visible = actId === 1;
+  act2.visible = actId === 2;
+  act3.visible = actId === 3;
+  act4.visible = actId === 4;
+  act5.visible = actId === 5;
+  act6.visible = actId === 6;
+
+  // Gentle persistent starfield rotation
+  starField.rotation.y = t * 0.04;
+  starField.rotation.x = Math.sin(t * 0.12) * 0.04;
+
+  let redFlash = 0;
+  let flashOverlay = 0;
+  let shakeX = 0;
+  let shakeY = 0;
+
+  if (actId === 1) {
+    const u = clamp(t / CUES.t_act2, 0, 1);
+    const angle = lerp(-0.5, 0.56, u);
+    const dist = lerp(8.7, 6.3, Easing.easeInOutCubic(u));
+    const cy = lerp(0.95, 2.25, u) + Math.sin(t * 1.4) * 0.1;
+
+    // Subtle snap burst shake & shockwave at t_snap_hook
+    const ds = t - CUES.t_snap_hook;
+    if (ds >= 0 && ds < 1.35) {
+      const wp = ds / 1.35;
+      snapWave.scale.setScalar(1 + wp * 13);
+      snapWave.material.opacity = (1 - wp) * 0.92;
+      snapWave.lookAt(camera.position);
+      act1Light.intensity = 16 + (1 - wp) * 26;
+      const shk = Math.exp(-ds * 10) * 0.16;
+      shakeX = Math.sin(t * 70) * shk;
+      shakeY = Math.cos(t * 58) * shk;
+    } else {
+      snapWave.material.opacity = 0;
+      act1Light.intensity = 16 + Math.sin(t * 3.5) * 3;
+    }
+
+    // Green foreshadowing pulse right on "Doctor Doom?"
+    if (t > CUES.t_doom_hook - 0.15) {
+      const gp = clamp((t - (CUES.t_doom_hook - 0.15)) / 0.5, 0, 1);
+      act1Cyan.color.lerpColors(new THREE.Color("#38BDF8"), new THREE.Color("#58FFAA"), gp);
+      act1Cyan.intensity = 10 + gp * 18;
+    } else {
+      act1Cyan.color.set("#38BDF8");
+      act1Cyan.intensity = 10;
+    }
+
+    tonyHero.position.y = 0.25 + Math.sin(t * 2.1) * 0.08;
+    tonyHero.rotation.y = Math.sin(t * 0.8) * 0.12;
+    tonyHero.userData.stones.forEach((s, idx) => { s.rotation.y = t * 3 + idx; });
+    hudRings.forEach((hr, i) => {
+      hr.rotation.z = t * (i % 2 === 0 ? 0.65 : -0.45);
+      hr.rotation.x = Math.sin(t * 0.7 + i) * 0.28;
+    });
+    debris1.forEach((d) => {
+      const a = d.a0 + t * d.spd;
+      d.mesh.position.set(Math.cos(a) * d.r, d.y0 + Math.sin(t * 2 + d.a0) * 0.28, Math.sin(a) * d.r);
+      d.mesh.rotation.set(t * 1.4, t * 1.1, 0);
+    });
+
+    sun.color.set("#FFF0CC");
+    sun.intensity = 3.1;
+    hemi.intensity = 0.58;
+    rim.color.set("#38BDF8");
+
+    camera.position.set(Math.sin(angle) * dist + shakeX, cy + shakeY, Math.cos(angle) * dist);
+    camera.lookAt(0, 1.85, 0);
+    if (t > CUES.t_act2 - 0.18) flashOverlay = smoothstep(CUES.t_act2 - 0.18, CUES.t_act2, t) * 0.55;
+  } else if (actId === 2) {
+    const u = clamp((t - CUES.t_act2) / (CUES.t_act3 - CUES.t_act2), 0, 1);
+    const angle = lerp(-0.78, 0.44, Easing.easeInOutCubic(u));
+    const dist = lerp(9.4, 5.9, u);
+    const cy = lerp(0.85, 2.35, u);
+
+    doomHall.position.y = 0.35 + Math.sin(t * 1.8) * 0.06;
+    doomHall.userData.orb.rotation.set(t * 2.2, t * 1.8, 0);
+    doomHall.userData.orbRing.rotation.set(t * 1.6, t * 1.2, 0.5);
+    crystals.forEach((c, idx) => {
+      const a = c.a0 + t * 0.32;
+      c.mesh.position.set(Math.cos(a) * c.r, c.y0 + Math.sin(t * 2.0 + idx) * 0.26, Math.sin(a) * c.r);
+      c.mesh.rotation.y = t * 1.2 + idx;
+    });
+
+    const ds = t - CUES.t_shit;
+    if (ds >= 0 && ds < 0.7) {
+      act2Flare.intensity = 28 * Math.exp(-ds * 4.5);
+      redFlash = Math.exp(-ds * 5) * 0.8;
+    } else {
+      act2Flare.intensity = 0;
+    }
+    act2Light.intensity = 22 + Math.sin(t * 3.8) * 4;
+
+    sun.color.set("#B7FDE0");
+    sun.intensity = 2.0;
+    hemi.intensity = 0.45;
+    rim.color.set("#58FFAA");
+
+    camera.position.set(Math.sin(angle) * dist, cy, Math.cos(angle) * dist);
+    camera.lookAt(0, 1.9, 0);
+    if (t < CUES.t_act2 + 0.22) flashOverlay = (1 - (t - CUES.t_act2) / 0.22) * 0.55;
+  } else if (actId === 3) {
+    const u = clamp((t - CUES.t_act3) / (CUES.t_act4 - CUES.t_act3), 0, 1);
+    const camZ = lerp(11.6, -15.6, u);
+    const camX = Math.sin(u * TAU * 1.15) * 1.95;
+    const camY = 1.35 + Math.cos(u * TAU * 0.9) * 1.2;
+
+    const brReveal = smoothstep(CUES.t_snapped - 0.1, CUES.t_snapped + 0.9, t);
+    branchMeshes.forEach((b, i) => {
+      const s = Math.max(0.01, brReveal);
+      b.scale.set(s, s, s);
+      b.rotation.z = Math.sin(t * 0.8 + i) * 0.05;
+    });
+    pulses.forEach((p) => {
+      const pu = (p.offset + t * 0.26) % 1;
+      const z = lerp(12, -24, pu);
+      const a = pu * TAU * 3.4 + (p.side > 0 ? Math.PI : 0);
+      const rad = 1.65 + smoothstep(0.25, 0.9, pu) * 1.1;
+      p.mesh.position.set(Math.cos(a) * rad, Math.sin(a) * rad + 1.2, z);
+    });
+    voidPortal.rotation.z = t * 1.5;
+    act3Light.position.set(camX * 0.4, 1.5, camZ - 5);
+
+    sun.color.set("#E9D5FF");
+    sun.intensity = 2.1;
+    hemi.intensity = 0.5;
+    rim.color.set("#FFE278");
+
+    camera.position.set(camX, camY, camZ);
+    camera.lookAt(Math.sin((u + 0.1) * TAU * 1.15) * 0.5, 1.2, camZ - 6.8);
+    if (t >= CUES.t_snapped && t < CUES.t_snapped + 0.25) {
+      flashOverlay = (1 - (t - CUES.t_snapped) / 0.25) * 0.65;
+    }
+  } else if (actId === 4) {
+    const u = clamp((t - CUES.t_act4) / (CUES.t_act5 - CUES.t_act4), 0, 1);
+    const angle = lerp(0.56, -0.5, u);
+    const dist = lerp(9.9, 6.9, Easing.easeOutCubic(u));
+    const cy = lerp(1.25, 3.15, u);
+
+    loki.position.y = 0.85 + Math.sin(t * 1.6) * 0.08;
+    multiOrbs.forEach((o, i) => {
+      const a = o.a0 + t * 0.36;
+      o.mesh.position.set(Math.cos(a) * o.r, o.y0 + Math.sin(t * 1.7 + i) * 0.3, Math.sin(a) * o.r);
+    });
+
+    const df = t - CUES.t_failed;
+    if (df >= 0) {
+      const flash = clamp(df / 0.18, 0, 1);
+      act4Red.intensity = 34 * flash;
+      act4Light.intensity = lerp(22, 6, flash);
+      redFlash = 0.9 * flash;
+      yggBranches.forEach((b) => b.material.color.setHex(0xff3b4e));
+      const shk = Math.exp(-df * 9) * 0.22;
+      shakeX = Math.sin(t * 78) * shk;
+      shakeY = Math.cos(t * 62) * shk;
+    } else {
+      act4Red.intensity = 0;
+      act4Light.intensity = 22 + Math.sin(t * 3.1) * 3;
+      yggBranches.forEach((b) => b.material.color.set(b.userData.baseCol));
+    }
+
+    sun.color.set(df >= 0 ? "#FF9AA5" : "#C6F6E0");
+    sun.intensity = 2.1;
+    hemi.intensity = 0.5;
+    rim.color.set("#FFE278");
+
+    camera.position.set(Math.sin(angle) * dist + shakeX, cy + shakeY, Math.cos(angle) * dist);
+    camera.lookAt(0, 2.5, -0.3);
+  } else if (actId === 5) {
+    const u = clamp((t - CUES.t_act5) / (CUES.t_act6 - CUES.t_act5), 0, 1);
+    // Smooth 180-degree orbit accelerated right through CUES.t_flips (crossing 90° around the shard!)
+    const swing = smoothstep(0.06, 0.88, u);
+    const angle = lerp(-0.28, Math.PI + 0.26, swing);
+    const dist = lerp(7.2, 5.7, Math.sin(u * Math.PI)) + (u > 0.6 ? lerp(0, 1.3, (u - 0.6) / 0.4) : 0);
+    const cy = lerp(1.9, 2.25, u) + Math.sin(u * Math.PI) * 0.35;
+
+    shardCore.rotation.y = t * 0.65;
+    shardEdge.rotation.z = -t * 0.55;
+    tonySpin.position.y = 0.25 + Math.sin(t * 2.0) * 0.06;
+    doomSpin.position.y = 0.25 + Math.sin(t * 2.0 + Math.PI) * 0.06;
+    doomSpin.userData.orb.rotation.y = t * 2.6;
+
+    // Prism crossing flare at angle ~= PI/2 (near t_flips)
+    const crossDist = Math.abs(angle - Math.PI / 2);
+    if (crossDist < 0.38) {
+      flashOverlay = (1 - crossDist / 0.38) * 0.62;
+    }
+
+    sun.color.set("#FFFFFF");
+    sun.intensity = 2.6;
+    hemi.intensity = 0.55;
+    rim.color.set(angle < Math.PI / 2 ? "#FFE278" : "#39FF88");
+
+    camera.position.set(Math.sin(angle) * dist, cy, Math.cos(angle) * dist);
+    camera.lookAt(0, 1.78, 0);
+  } else {
+    // Act 6: Checkmate metallic gold & cosmic violet 8x8 chessboard crane pull-back
+    const u = clamp((t - CUES.t_act6) / (CUES.duration - CUES.t_act6), 0, 1);
+    const angle = lerp(-0.34, 0.42, u);
+    const dist = lerp(8.4, 15.6, Easing.easeInOutCubic(u));
+    const cy = lerp(2.8, 9.2, Easing.easeInOutCubic(u));
+
+    // Doom King advances & knocks Stark King on "board" (t_board)
+    const adv = smoothstep(0.05, 0.52, u);
+    doomKing.position.z = lerp(-1.55, 0.55, adv);
+    doomKing.position.x = lerp(0.5, -0.08, adv);
+
+    const tip = smoothstep(CUES.t_board - 0.12, CUES.t_board + 0.55, t);
+    starkKing.rotation.z = tip * 1.44;
+    starkKing.position.y = lerp(0.13, 0.33, tip);
+
+    const dfinal = t - CUES.t_final_doom;
+    if (dfinal >= 0 && dfinal < 2.2) {
+      const wp = dfinal / 2.2;
+      checkWave.scale.setScalar(1 + wp * 10.5);
+      checkWave.material.opacity = (1 - wp) * 0.92;
+      act6Green.intensity = 26 + (1 - wp) * 20;
+    } else {
+      checkWave.material.opacity = 0;
+      act6Green.intensity = 26;
+    }
+    doomFinale.userData.orb.rotation.set(t * 2.1, t * 2.4, 0);
+    doomFinale.position.y = 0.45 + Math.sin(t * 1.5) * 0.08;
+
+    sun.color.set("#FFE8B0");
+    sun.intensity = 2.8;
+    hemi.intensity = 0.58;
+    rim.color.set("#A855F7");
+
+    camera.position.set(Math.sin(angle) * dist, cy, Math.cos(angle) * dist);
+    camera.lookAt(0, 0.9, -0.6);
+  }
+
+  // Paint backdrop -> render 3D WebGL full-bleed -> vignettes -> stamp -> HUD -> karaoke subs
+  drawBackdrop(ctx, W, H, actId, redFlash);
+  renderer.render(scene, camera);
+  ctx.drawImage(world.canvas, 0, 0, W, H);
+  drawVignettes(ctx, W, H);
+
+  if (flashOverlay > 0.01) {
+    ctx.save();
+    ctx.fillStyle = actId === 5
+      ? `rgba(88, 255, 170, ${(flashOverlay * 0.55).toFixed(3)})`
+      : `rgba(255, 240, 195, ${(flashOverlay * 0.65).toFixed(3)})`;
+    ctx.fillRect(0, 0, W, H);
+    ctx.restore();
+  }
+
+  // Subtle top act badge
+  const curAct = ACTS[actId - 1];
+  st.drawChip(curAct.label, W * 0.5, 138, {
+    size: 24,
+    weight: 800,
+    padX: 28,
+    padY: 12,
+    bg: "rgba(6, 9, 16, 0.68)",
+    border: `${curAct.accent}66`,
+    color: curAct.accent,
+    align: "center",
+    dotColor: curAct.accent,
+    family: '"Inter", "Liberation Sans", sans-serif',
+  });
+
+  drawFailedStamp(st, t);
+  drawKaraokeSubtitles(st, t);
+  st.drawChapterRail(t, undefined, { accent: curAct.accent, height: 6 });
+});
+</script>
+</body>
+</html>
