@@ -75,14 +75,14 @@ Defaults (all editable via `python3 scripts/weekly.py` and stored in `prefs.json
 
 Follow `.agents/skills/marvel-3d-unfiltered-shorts/SKILL.md`:
 
-1. Write each episode's 6-sentence unfiltered script (`95–115` words, `34–42 s`) and matchup/palette entry into `batch/episode_scripts.json` (and copy per-slot artifacts into `weeks/YYYY-MM-DD/day-N-<slug>/`).
-2. Run **`python3 batch/prepare_batch_audio.py`**:
-   - Generates `edge-tts` VO (`prefs.voice`, `prefs.voice_rate`, `prefs.voice_pitch`).
+1. Write the week's 6-sentence unfiltered scripts (`95–115` words, `34–42 s`) and matchup/palette entries to `weeks/YYYY-MM-DD/scripts.json` (leave `batch/episode_scripts.json` and `batch/episodes_manifest.json` untouched so existing Ep 02–11 manual fixes aren't overwritten).
+2. Run **`python3 batch/prepare_batch_audio.py --scripts weeks/YYYY-MM-DD/scripts.json --out-dir weeks/YYYY-MM-DD/audio --manifest weeks/YYYY-MM-DD/manifest.json`**:
+   - Generates `edge-tts` VO using `prefs.json` (`voice`, `voice_rate`, `voice_pitch`).
    - Extracts word-level timestamps using `tools/transcribe_words.py` (`faster-whisper large-v3-turbo`, `vad_filter=True`).
    - Runs **Voice Audit #1 & #2** (`recall`, monotonic timestamps, `difflib` diff vs script, hyphen/spelling fixes without altering past-tense verbs like `"flipped"`, strict 6-act cue ordering, `ebur128` `-14.5 LUFS`).
-3. Run **Render Pass 1 QA**: `node batch/render_all.mjs qa`. Visually inspect every act on `batch/qa/qa_grid_part*.jpg`; fix any geometry/spacing/framing defect before rendering.
-4. Render all approved videos in safe chunks of 2 (`node batch/render_all.mjs render --from N --to M`), then `node batch/render_all.mjs grids`.
-5. Run **Render Pass 2 QA**: `ffprobe` (`1080×1920 @ 30/1`, `yuv420p`, stereo AAC), `ffmpeg -v error -i <mp4> -f null -` (`0` decode errors), `ebur128` loudness on final muxed MP4s, and visual inspection of `batch/qa/mp4_grid_part*.jpg`.
+3. Run **Render Pass 1 QA**: `node batch/render_all.mjs qa --manifest weeks/YYYY-MM-DD/manifest.json --videos-dir weeks/YYYY-MM-DD/videos --qa-dir weeks/YYYY-MM-DD/qa`. Visually inspect every act on `qa_grid_part*.jpg`; fix any geometry/spacing/framing defect before rendering.
+4. Render all approved videos in safe chunks of 2 (`node batch/render_all.mjs render --manifest weeks/YYYY-MM-DD/manifest.json --videos-dir weeks/YYYY-MM-DD/videos --qa-dir weeks/YYYY-MM-DD/qa --from N --to M`), then `node batch/render_all.mjs grids --manifest weeks/YYYY-MM-DD/manifest.json --videos-dir weeks/YYYY-MM-DD/videos --qa-dir weeks/YYYY-MM-DD/qa`.
+5. Run **Render Pass 2 QA**: `ffprobe` (`1080×1920 @ 30/1`, `yuv420p`, stereo AAC), `ffmpeg -v error -i <mp4> -f null -` (`0` decode errors), `ebur128` loudness on final muxed MP4s, and visual inspection of `mp4_grid_part*.jpg`.
 6. Write captions (`caption.txt`) via `.agents/skills/ig-caption/SKILL.md` + lint (`caption.py`) and `.agents/skills/ig-human/SKILL.md` (`humanize.py --report` + `detect.py`).
 7. Upload videos (or 720p previews) + captions + summary doc to Google Drive folder **`Marvel 3D Unfiltered Shorts/<week_start>/`** via `gdrive` / `gdocs` when available. Commit + push updated repo files to GitHub.
 8. Show the **`BATCH READY`** table with real Drive links, durations, sizes, LUFS, and captions — and **stop for final OK**.

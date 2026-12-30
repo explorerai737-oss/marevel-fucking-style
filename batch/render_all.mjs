@@ -7,17 +7,28 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { fileURLToPath } from "node:url";
 import { execFileSync } from "node:child_process";
 
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const repoRoot = path.resolve(__dirname, "..");
+const batchDir = __dirname;
+
+function getFlag(name, fallback) {
+  const idx = process.argv.indexOf(name);
+  return idx >= 0 && process.argv[idx + 1] ? path.resolve(process.argv[idx + 1]) : fallback;
+}
+
 const mode = process.argv[2] || "qa";
-const repoRoot = "/home/antigravity/marevel-fucking-style";
-const batchDir = path.join(repoRoot, "batch");
-const runtimeDir = path.join(os.homedir(), ".local/skills-src/explainer-video");
+const manifestPath = getFlag("--manifest", path.join(batchDir, "episodes_manifest.json"));
+const runtimeDir = process.env.THREE_RUNTIME_ROOT
+  ? path.resolve(process.env.THREE_RUNTIME_ROOT)
+  : path.join(os.homedir(), ".local/skills-src/explainer-video");
 const projectDir = path.join(runtimeDir, "projects/marvel-batch");
-const videosDir = path.join(repoRoot, "videos");
-const qaDir = path.join(batchDir, "qa");
+const videosDir = getFlag("--videos-dir", path.join(repoRoot, "videos"));
+const qaDir = getFlag("--qa-dir", path.join(batchDir, "qa"));
 const render4x = path.join(repoRoot, "render_4x.mjs");
-const manifest = JSON.parse(fs.readFileSync(path.join(batchDir, "episodes_manifest.json"), "utf-8"));
+const manifest = JSON.parse(fs.readFileSync(manifestPath, "utf-8"));
 
 fs.mkdirSync(projectDir, { recursive: true });
 fs.mkdirSync(videosDir, { recursive: true });
@@ -26,13 +37,29 @@ fs.mkdirSync(qaDir, { recursive: true });
 // Stage engine files cleanly inside explainer-video runtime
 fs.copyFileSync(path.join(batchDir, "episode_engine.html"), path.join(projectDir, "index.html"));
 fs.copyFileSync(path.join(batchDir, "characters.js"), path.join(projectDir, "characters.js"));
-fs.copyFileSync(path.join(batchDir, "episodes_manifest.json"), path.join(projectDir, "episodes_manifest.json"));
+fs.copyFileSync(manifestPath, path.join(projectDir, "episodes_manifest.json"));
 
 function makeGrid(strips, outPath) {
+  if (strips.length === 0) return;
+  if (strips.length === 1) {
+    execFileSync("ffmpeg", ["-y", "-loglevel", "error", "-i", strips[0], "-vf", "scale=1080:192", "-q:v", "3", outPath], { stdio: "inherit" });
+    return;
+  }
   const inputs = strips.flatMap((p) => ["-i", p]);
   const filter = strips.map((_, i) => `[${i}:v]scale=1080:192[v${i}]`).join(";") +
     ";" + strips.map((_, i) => `[v${i}]`).join("") + `vstack=inputs=${strips.length}[out]`;
   execFileSync("ffmpeg", ["-y", "-loglevel", "error", ...inputs, "-filter_complex", filter, "-map", "[out]", "-q:v", "3", outPath], { stdio: "inherit" });
+}
+
+function makeGrids(strips, prefix) {
+  const written = [];
+  for (let i = 0; i < strips.length; i += 5) {
+    const part = Math.floor(i / 5) + 1;
+    const outPath = path.join(qaDir, `${prefix}_part${part}.jpg`);
+    makeGrid(strips.slice(i, i + 5), outPath);
+    written.push(outPath);
+  }
+  return written;
 }
 
 if (mode === "qa") {
@@ -71,10 +98,9 @@ if (mode === "qa") {
     });
     console.log(`QA ${rc.passed ? "PASS" : "FAIL"}: ${ep.slug} (std=${rc.aspects["9:16"].minPixelStd}, diff=${rc.aspects["9:16"].maxMotionDiff})`);
   }
-  makeGrid(strips.slice(0, 5), path.join(qaDir, "qa_grid_part1.jpg"));
-  makeGrid(strips.slice(5, 10), path.join(qaDir, "qa_grid_part2.jpg"));
+  const grids = makeGrids(strips, "qa_grid");
   fs.writeFileSync(path.join(qaDir, "qa_pass1_report.json"), JSON.stringify(report, null, 2));
-  console.log("Pass 1 QA complete. Grids written to batch/qa/qa_grid_part1.jpg and qa_grid_part2.jpg");
+  console.log(`Pass 1 QA complete. Grids written: ${grids.join(", ")}`);
 } else if (mode === "render") {
   const fromIdx = process.argv.includes("--from") ? Number(process.argv[process.argv.indexOf("--from") + 1]) : 0;
   const toIdx = process.argv.includes("--to") ? Number(process.argv[process.argv.indexOf("--to") + 1]) : manifest.length;
@@ -86,8 +112,9 @@ if (mode === "qa") {
     const ep = manifest[i];
     const target = `projects/marvel-batch/index.html?ep=${ep.slug}`;
     const outMp4 = path.join(videosDir, `${ep.slug}.mp4`);
-    console.log(`\n=== [${i + 1}/10] Rendering ${ep.slug} (${ep.cues.duration}s) ===`);
-    execFileSync("node", [render4x, target, ep.mix_aac, outMp4, String(ep.cues.duration), "20"], {
+    const mixPath = path.isAbsolute(ep.mix_aac) ? ep.mix_aac : path.join(repoRoot, ep.mix_aac);
+    console.log(`\n=== [${i + 1}/${manifest.length}] Rendering ${ep.slug} (${ep.cues.duration}s) ===`);
+    execFileSync("node", [render4x, target, mixPath, outMp4, String(ep.cues.duration), "20"], {
       cwd: runtimeDir,
       stdio: "inherit",
     });
@@ -131,7 +158,7 @@ if (mode === "qa") {
       hero: ep.hero,
       villain: ep.villain,
       stamp: ep.stamp,
-      file: `videos/${ep.slug}.mp4`,
+      file: path.relative(repoRoot, outMp4),
       duration_sec: Number(dur.toFixed(2)),
       size_mb: sizeMb,
       width: vSt.width,
@@ -148,7 +175,6 @@ if (mode === "qa") {
   }
 } else if (mode === "grids") {
   const mp4Strips = manifest.map((ep) => path.join(qaDir, `mp4_${ep.slug}.jpg`));
-  makeGrid(mp4Strips.slice(0, 5), path.join(qaDir, "mp4_grid_part1.jpg"));
-  makeGrid(mp4Strips.slice(5, 10), path.join(qaDir, "mp4_grid_part2.jpg"));
-  console.log("Final MP4 grids written to batch/qa/mp4_grid_part1.jpg and mp4_grid_part2.jpg");
+  const grids = makeGrids(mp4Strips, "mp4_grid");
+  console.log(`Final MP4 grids written: ${grids.join(", ")}`);
 }

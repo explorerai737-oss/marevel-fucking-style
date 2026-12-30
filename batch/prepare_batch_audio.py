@@ -9,6 +9,7 @@ Performs TWO audio/voice audits:
     loudness (-14.5 LUFS target), duration sync, stereo 48kHz, and zero clipping.
 """
 
+import argparse
 import json
 import os
 import re
@@ -19,17 +20,35 @@ from pathlib import Path
 
 import numpy as np
 
+BASE_DIR = Path(__file__).resolve().parent
+REPO_ROOT = BASE_DIR.parent
+
 # Reuse tools/transcribe_words.py directly
-sys.path.insert(0, "/home/antigravity/tools")
+sys.path.insert(0, str(REPO_ROOT / "tools"))
 import transcribe_words as tw
 
-BASE_DIR = Path("/home/antigravity/marevel-fucking-style/batch")
 SCRIPTS_JSON = BASE_DIR / "episode_scripts.json"
 OUT_ROOT = BASE_DIR / "audio"
 MANIFEST_OUT = BASE_DIR / "episodes_manifest.json"
-VOICE = "en-US-ChristopherNeural"
-RATE = "+6%"
-PITCH = "-2Hz"
+PREFS_JSON = REPO_ROOT / "prefs.json"
+
+DEFAULT_VOICE = "en-US-ChristopherNeural"
+DEFAULT_RATE = "+6%"
+DEFAULT_PITCH = "-2Hz"
+
+
+def load_voice_prefs() -> tuple[str, str, str]:
+    if PREFS_JSON.is_file():
+        try:
+            prefs = json.loads(PREFS_JSON.read_text(encoding="utf-8"))
+            return (
+                str(prefs.get("voice") or DEFAULT_VOICE),
+                str(prefs.get("voice_rate") or DEFAULT_RATE),
+                str(prefs.get("voice_pitch") or DEFAULT_PITCH),
+            )
+        except Exception:
+            pass
+    return DEFAULT_VOICE, DEFAULT_RATE, DEFAULT_PITCH
 
 
 def norm_tok(s: str) -> str:
@@ -302,19 +321,39 @@ def measure_audio_qa(mix_aac: Path) -> dict:
     }
 
 
-def main():
-    episodes = json.loads(SCRIPTS_JSON.read_text(encoding="utf-8"))
-    OUT_ROOT.mkdir(parents=True, exist_ok=True)
+def rel_or_abs(p: Path) -> str:
+    try:
+        return str(p.resolve().relative_to(REPO_ROOT))
+    except ValueError:
+        return str(p.resolve())
 
-    # Load large-v3-turbo ONCE for fast reuse across all 10 episodes!
+
+def main():
+    parser = argparse.ArgumentParser(description="Batch VO, large-v3-turbo alignment, dual audit, and audio master.")
+    parser.add_argument("--scripts", default=str(SCRIPTS_JSON), help="Path to episode scripts JSON")
+    parser.add_argument("--out-dir", default=str(OUT_ROOT), help="Directory for per-episode VO/mix outputs")
+    parser.add_argument("--manifest", default=str(MANIFEST_OUT), help="Path to output manifest JSON")
+    args = parser.parse_args()
+
+    scripts_path = Path(args.scripts).resolve()
+    out_root = Path(args.out_dir).resolve()
+    manifest_out = Path(args.manifest).resolve()
+    voice, rate, pitch = load_voice_prefs()
+
+    episodes = json.loads(scripts_path.read_text(encoding="utf-8"))
+    out_root.mkdir(parents=True, exist_ok=True)
+    manifest_out.parent.mkdir(parents=True, exist_ok=True)
+
+    # Load large-v3-turbo ONCE for fast reuse across all episodes!
     device, compute_type = tw.detect_device()
-    print(f"Loading faster-whisper large-v3-turbo once on {device} ({compute_type})...")
+    print(f"Loading faster-whisper large-v3-turbo once on {device} ({compute_type}) | voice={voice} rate={rate} pitch={pitch}...")
     model = tw.WhisperModel("large-v3-turbo", device=device, compute_type=compute_type)
 
+    total = len(episodes)
     manifest = []
     for idx, ep in enumerate(episodes):
         slug = ep["slug"]
-        ep_dir = OUT_ROOT / slug
+        ep_dir = out_root / slug
         ep_dir.mkdir(parents=True, exist_ok=True)
         vo_mp3 = ep_dir / "vo.mp3"
         words_json = ep_dir / "vo_words.json"
@@ -324,7 +363,7 @@ def main():
         if not vo_mp3.exists() or vo_mp3.stat().st_size < 10000:
             subprocess.run(
                 [
-                    "edge-tts", "--voice", VOICE, f"--rate={RATE}", f"--pitch={PITCH}",
+                    "edge-tts", "--voice", voice, f"--rate={rate}", f"--pitch={pitch}",
                     "--text", ep["script"], "--write-media", str(vo_mp3),
                 ],
                 check=True,
@@ -378,7 +417,7 @@ def main():
         # Audio Audit #2
         audio_audit = measure_audio_qa(mix_aac)
         print(
-            f"[{idx+1}/10] {slug} | VO={vo_dur:.2f}s | words={voice_audit['transcribed_words']}/{voice_audit['expected_words']} "
+            f"[{idx+1}/{total}] {slug} | VO={vo_dur:.2f}s | words={voice_audit['transcribed_words']}/{voice_audit['expected_words']} "
             f"(recall={voice_audit['word_recall']:.1%}, mono={voice_audit['monotonic_timestamps']}) | "
             f"MIX={audio_audit['duration']}s {audio_audit['lufs']} LUFS {audio_audit['sample_rate']}Hz {audio_audit['channels']}ch"
         )
@@ -389,12 +428,12 @@ def main():
             "words": words,
             "voice_audit": voice_audit,
             "audio_audit": audio_audit,
-            "mix_aac": str(mix_aac),
-            "vo_mp3": str(vo_mp3),
+            "mix_aac": rel_or_abs(mix_aac),
+            "vo_mp3": rel_or_abs(vo_mp3),
         })
 
-    MANIFEST_OUT.write_text(json.dumps(manifest, indent=2, ensure_ascii=False), encoding="utf-8")
-    print(f"Manifest saved: {MANIFEST_OUT} ({len(manifest)} episodes)")
+    manifest_out.write_text(json.dumps(manifest, indent=2, ensure_ascii=False), encoding="utf-8")
+    print(f"Manifest saved: {manifest_out} ({len(manifest)} episodes)")
 
 
 if __name__ == "__main__":

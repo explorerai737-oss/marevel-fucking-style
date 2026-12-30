@@ -55,9 +55,9 @@ Add entries with `slug`, `title`, `hero`, `villain`, `watcher` (pick from the 17
 
 ### 2. Voice-Over, `large-v3-turbo` Alignment & Dual Audio Audit
 
-Run `python3 batch/prepare_batch_audio.py` (or standalone `python3 tools/transcribe_words.py <in.mp3> <out.json>`):
+Run `python3 batch/prepare_batch_audio.py` (reads voice/rate/pitch from `prefs.json`; pass `--scripts`, `--out-dir`, `--manifest` for a new week so existing `batch/episodes_manifest.json` manual fixes are preserved; or standalone `python3 tools/transcribe_words.py <in.mp3> <out.json>`):
 
-1. Generates `vo.mp3` via `edge-tts` (`en-US-ChristopherNeural`, `+6%`, `-2Hz`).
+1. Generates `vo.mp3` via `edge-tts` (`prefs.voice`, `prefs.voice_rate`, `prefs.voice_pitch`).
 2. Transcribes with `large-v3-turbo` (`vad_filter=True`, `word_timestamps=True`, `ffmpeg` PCM decode).
 3. **Voice Audit #1**: Verifies word recall vs script (`≥ 94%`), strictly monotonic timestamps (`s < e`, zero overlaps), and valid `cues` ordering (`0 < t_act2 < t_act3 < t_act4 < t_failed < t_act5 < t_act6 < duration`).
 4. **Voice Audit #2 (Manual/Diff Check)**: Run a `difflib` diff of `words` against `script` — fix hyphen splits (`X-Men`, `Spider-Man`, `cover-up.`), proper nouns (`Vormir.`, `Doctor`), and tense accuracy (avoid global swaps that break past tense like `"flipped"` vs `"flips"`).
@@ -66,10 +66,10 @@ Run `python3 batch/prepare_batch_audio.py` (or standalone `python3 tools/transcr
 ### 3. Pass 1 Visual QA (Before Rendering)
 
 ```bash
-node batch/render_all.mjs qa
+node batch/render_all.mjs qa  # optional: --manifest ... --videos-dir ... --qa-dir ...
 ```
 
-Runs `readcheck.mjs --aspect 9:16` on every episode (must pass with `0` issues) and creates `batch/qa/qa_grid_part*.jpg`. Visually inspect every act of every episode before rendering.
+Runs `readcheck.mjs --aspect 9:16` on every episode (must pass with `0` issues) and creates `qa_grid_part*.jpg` (5 episodes per grid). Visually inspect every act of every episode before rendering.
 
 ### 4. Render & Pass 2 Post-Render Audit
 

@@ -64,7 +64,7 @@ better than inventing one.
 **A reel that gets views and no follows is not a failed reel, it is a profile
 problem.** A reel that gets no views is a hook problem. Separate the two before
 recommending anything. If non-follower reach is high and follows per reach is
-low, stop rewriting hooks and go to `/ig-profile`.
+low, stop rewriting hooks and audit the profile itself (bio, pinned Reels, highlights, CTA).
 
 ## Output
 
@@ -94,6 +94,6 @@ STOP: listicles.
 DO MORE: the ones with a cost you paid and a number attached.
 ```
 
-Then hand the conclusions to `/ig-plan` so next week is built on the user's own
-evidence rather than on defaults, and to `/ig-viral` so the swipe file gets
+Then hand the conclusions to `ig-weekly` so next week is built on the user's own
+evidence rather than on defaults, and to `ig-viral` so the swipe file gets
 filtered to the formulas that work for this account specifically.
