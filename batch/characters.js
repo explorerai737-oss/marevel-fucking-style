@@ -427,6 +427,7 @@ export function buildCharacter(THREE, kind) {
       eye.position.set(s * 0.15, 2.22, 0.46); g.add(eye);
     }
   } else {
+    if (kind !== "cap") console.warn(`Unknown character kind "${kind}", falling back to "cap".`);
     // Captain America (default)
     addLegs(g, "#1E3A8A", "#7F1D1D");
     const torso = new THREE.Mesh(new THREE.CylinderGeometry(0.54, 0.42, 1.0, 20), stdMat("#1D4ED8", 0.3, 0.52));

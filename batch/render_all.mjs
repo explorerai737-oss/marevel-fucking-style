@@ -1,8 +1,9 @@
 /**
- * Dual-Pass QA + 10-Episode Parallel Render Orchestrator.
+ * Dual-Pass QA + Parallel Batch Render Orchestrator (any batch size).
  * Modes:
- *   node batch/render_all.mjs qa     -> readcheck + 6-act QA strips + overview grids (Pass 1)
- *   node batch/render_all.mjs render -> render all 10 MP4s (CRF 20) + ffprobe & MP4 frame grids (Pass 2)
+ *   node batch/render_all.mjs qa     [--manifest F] [--videos-dir D] [--qa-dir D]
+ *   node batch/render_all.mjs render [--manifest F] [--videos-dir D] [--qa-dir D] [--from N] [--to M]
+ *   node batch/render_all.mjs grids  [--manifest F] [--videos-dir D] [--qa-dir D]
  */
 import fs from "node:fs";
 import os from "node:os";
@@ -16,10 +17,19 @@ const batchDir = __dirname;
 
 function getFlag(name, fallback) {
   const idx = process.argv.indexOf(name);
-  return idx >= 0 && process.argv[idx + 1] ? path.resolve(process.argv[idx + 1]) : fallback;
+  if (idx < 0) return fallback;
+  const val = process.argv[idx + 1];
+  if (!val || val.startsWith("--")) {
+    throw new Error(`Missing value for flag ${name}`);
+  }
+  return path.resolve(val);
 }
 
 const mode = process.argv[2] || "qa";
+if (!["qa", "render", "grids"].includes(mode)) {
+  console.error(`Unknown mode "${mode}". Use qa, render, or grids.`);
+  process.exit(1);
+}
 const manifestPath = getFlag("--manifest", path.join(batchDir, "episodes_manifest.json"));
 const runtimeDir = process.env.THREE_RUNTIME_ROOT
   ? path.resolve(process.env.THREE_RUNTIME_ROOT)
@@ -30,14 +40,16 @@ const qaDir = getFlag("--qa-dir", path.join(batchDir, "qa"));
 const render4x = path.join(repoRoot, "render_4x.mjs");
 const manifest = JSON.parse(fs.readFileSync(manifestPath, "utf-8"));
 
-fs.mkdirSync(projectDir, { recursive: true });
 fs.mkdirSync(videosDir, { recursive: true });
 fs.mkdirSync(qaDir, { recursive: true });
 
-// Stage engine files cleanly inside explainer-video runtime
-fs.copyFileSync(path.join(batchDir, "episode_engine.html"), path.join(projectDir, "index.html"));
-fs.copyFileSync(path.join(batchDir, "characters.js"), path.join(projectDir, "characters.js"));
-fs.copyFileSync(manifestPath, path.join(projectDir, "episodes_manifest.json"));
+if (mode !== "grids") {
+  fs.mkdirSync(projectDir, { recursive: true });
+  // Stage engine files cleanly inside explainer-video runtime
+  fs.copyFileSync(path.join(batchDir, "episode_engine.html"), path.join(projectDir, "index.html"));
+  fs.copyFileSync(path.join(batchDir, "characters.js"), path.join(projectDir, "characters.js"));
+  fs.copyFileSync(manifestPath, path.join(projectDir, "episodes_manifest.json"));
+}
 
 function makeGrid(strips, outPath) {
   if (strips.length === 0) return;
@@ -102,8 +114,13 @@ if (mode === "qa") {
   fs.writeFileSync(path.join(qaDir, "qa_pass1_report.json"), JSON.stringify(report, null, 2));
   console.log(`Pass 1 QA complete. Grids written: ${grids.join(", ")}`);
 } else if (mode === "render") {
-  const fromIdx = process.argv.includes("--from") ? Number(process.argv[process.argv.indexOf("--from") + 1]) : 0;
-  const toIdx = process.argv.includes("--to") ? Number(process.argv[process.argv.indexOf("--to") + 1]) : manifest.length;
+  const fromFlag = process.argv.indexOf("--from");
+  const toFlag = process.argv.indexOf("--to");
+  const fromIdx = fromFlag >= 0 ? Number(process.argv[fromFlag + 1]) : 0;
+  const toIdx = toFlag >= 0 ? Number(process.argv[toFlag + 1]) : manifest.length;
+  if (!Number.isInteger(fromIdx) || !Number.isInteger(toIdx) || fromIdx < 0 || toIdx < fromIdx) {
+    throw new Error(`Invalid --from/--to range: from=${fromIdx}, to=${toIdx}`);
+  }
   const auditPath = path.join(qaDir, "render_audit_pass2.json");
   const existing = fs.existsSync(auditPath) ? JSON.parse(fs.readFileSync(auditPath, "utf-8")) : [];
   const bySlug = new Map(existing.map((r) => [r.slug, r]));
@@ -149,7 +166,7 @@ if (mode === "qa") {
     execFileSync("ffmpeg", [
       "-y", "-loglevel", "error", "-i", outMp4,
       "-vf", `select='${sel}',scale=360:640,tile=6x1:padding=4:color=0x05070C`,
-      "-vsync", "vfr", "-frames:v", "1", "-q:v", "3", stripOut,
+      "-fps_mode", "vfr", "-frames:v", "1", "-q:v", "3", stripOut,
     ]);
 
     bySlug.set(ep.slug, {
@@ -175,6 +192,11 @@ if (mode === "qa") {
   }
 } else if (mode === "grids") {
   const mp4Strips = manifest.map((ep) => path.join(qaDir, `mp4_${ep.slug}.jpg`));
+  const missing = mp4Strips.filter((p) => !fs.existsSync(p));
+  if (missing.length) {
+    console.error(`Missing MP4 strips for grids mode:\n  ${missing.join("\n  ")}`);
+    process.exit(1);
+  }
   const grids = makeGrids(mp4Strips, "mp4_grid");
   console.log(`Final MP4 grids written: ${grids.join(", ")}`);
 }

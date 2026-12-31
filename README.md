@@ -1,14 +1,14 @@
 # Why Tony Stark's Snap Accidentally Created Doctor Doom
 
-A 1080×1920 30fps pure-code **Three.js** vertical Short (`41.82s`) built with the `marvel-3d-unfiltered-shorts` pipeline — **zero static AI background images**, continuous 3D camera choreography across 6 sculpted acts, blunt unfiltered neural voice-over (`edge-tts`), word-aligned karaoke subtitles (`faster-whisper`), and a procedural dark D-minor synth + SFX master (`-14.8 LUFS`).
+A 1080×1920 30fps pure-code **Three.js** vertical Short (`41.83s` container; `41.82s` cue timeline) built with the `marvel-3d-unfiltered-shorts` pipeline — **zero static AI background images**, continuous 3D camera choreography across 6 sculpted acts, blunt unfiltered neural voice-over (`edge-tts`), word-aligned karaoke subtitles (`faster-whisper`), and a procedural dark D-minor synth + SFX master (`-14.8 LUFS`).
 
 ![6-Act Visual QA Strip](preview_strip.jpg)
 
 ## Output Video
 
 - **File**: [`tony-stark-snap-created-doctor-doom.mp4`](tony-stark-snap-created-doctor-doom.mp4)
-- **Format**: 1080×1920 (9:16 portrait), 30 fps, H.264 (`libx264`, CRF 18, `yuv420p`), AAC 192 kbps stereo (`-14.8 LUFS`)
-- **Duration**: `41.82s` (`1,255` frames)
+- **Format**: 1080×1920 (9:16 portrait), 30 fps, H.264 (`libx264`, CRF 18, `yuv420p`), AAC ~198 kbps stereo (`197.8 kbps` actual; `192k` target, `-14.8 LUFS`)
+- **Duration**: `41.83s` (`1,255` frames @ 30 fps; audio cue timeline `41.82s`)
 
 ## 6-Act Structure
 

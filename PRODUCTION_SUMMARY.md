@@ -1,8 +1,8 @@
 # Marvel 3D Unfiltered Shorts — Production Summary
 
 Total videos produced: **11** (1 initial Short + 10 batch Shorts)  
-Total runtime: **413.32 seconds (6 min 53 s)** · Average: **37.57 s/video**  
-Total video size: **197.60 MB** (`1080×1920`, `30 fps`, H.264 `yuv420p`, AAC `48 kHz` stereo)  
+Total runtime: **413.33 seconds (6 min 53 s)** · Average: **37.58 s/video**  
+Total video size: **197.61 MiB** (`207.21 MB` SI; `1080×1920`, `30 fps`, H.264 `yuv420p`, AAC `48 kHz` stereo)  
 Voice-over & mastering: `edge-tts` (`en-US-ChristopherNeural`, `+6%`, `-2 Hz`) · `faster-whisper large-v3-turbo` word alignment · `-14.8` to `-15.0 LUFS`  
 Storage locations:
 - **GitHub Repository**: [explorerai737-oss/marevel-fucking-style](https://github.com/explorerai737-oss/marevel-fucking-style)
@@ -28,7 +28,7 @@ Storage locations:
 
 ### Voice & Audio Verification
 - **Pass 1 (`large-v3-turbo` alignment & recall)**: All 10 batch voice-overs transcribed via `tools/transcribe_words.py` (`SYSTRAN/faster-whisper` `1.2.1`, `large-v3-turbo`, `vad_filter=True`, `word_timestamps=True`, `ffmpeg` PCM decode). Word recall measured `94.6%–99.0%` with strictly monotonic timestamps and zero overlaps.
-- **Pass 2 (Script diff + independent subagent audit + `ebur128`)**: Word-by-word `difflib` review fixed hyphenated splits and proper-noun variants (`cover-up.`, `X-Men`, `Spider-Man`, `Doctor`, `Vormir.`, `golden-horned`, `two.`). An independent auditor subagent caught one remaining tense mismatch in Episode 05 (`"flips"` vs `"flipped"` at `34.16 s`), which was fixed and re-rendered. All 11 final muxed MP4s passed `ebur128` (`-14.8` to `-15.0 LUFS`, `48 kHz` stereo).
+- **Pass 2 (Script diff + independent subagent audit + `ebur128`)**: Word-by-word `difflib` review fixed hyphenated splits and proper-noun variants (`cover-up.`, `X-Men`, `Spider-Man`, `Doctor`, `Vormir.`, `golden-horned`, `two.`). An independent auditor subagent caught a tense regression in Episode 05 where a global replacement had altered Act 6 `"flipped"` (`34.16 s`) to `"flips"` (while Act 5 correctly says `"flips"` at `28.50 s`), which was fixed and re-rendered. All 11 final muxed MP4s passed `ebur128` (`-14.8` to `-15.0 LUFS`, `48 kHz` stereo).
 
 ### Visual & Render Verification
 - **Pass 1 (Pre-render `readcheck` + 60-act visual inspection)**: Every episode passed `readcheck.mjs --aspect 9:16` with `0` issues (`minPixelStd: 30.2–41.8`, `maxMotionDiff: 36.8–46.7`). Visual inspection caught and fixed cape orientation on Doom/Loki (Ep 01), ACES emissive saturation, karaoke subtitle word spacing (`2.15×`), and the Celestial halo rotation axis (Ep 02).

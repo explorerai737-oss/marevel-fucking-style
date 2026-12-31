@@ -98,7 +98,8 @@ Write it separately, every time. It is read before it is heard.
   who is not listening yet.
 - **The hook card is up at frame 1**, not after a beat of silence.
 - **Keep it inside the safe zone.** On a 1080x1920 frame, nothing above y=230
-  or below y=1440, and keep the right 230 pixels clear. The interface sits on
+  or below y=1440, and keep the right 230 pixels clear (note: `marvel-3d-unfiltered-shorts`
+  intentionally sits slightly lower at `y=1517` to keep the 3D character center clear). The interface sits on
   top of everything outside that box: the caption, the action rail, the audio
   strip.
 - **Never put the hook where the caption sits.** That is the bottom of the

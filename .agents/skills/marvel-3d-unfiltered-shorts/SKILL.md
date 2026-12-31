@@ -30,13 +30,13 @@ Run `.agents/setup.sh` (or install individually):
   - Masks, visors, eyes, and chest emblems sit proud of hoods/helmets/torsos.
   - Emissive/basic accents stay saturated (no `emissiveIntensity: 3–5` white blowout under ACES); shockwave rings use thin `AdditiveBlending` tori (`depthWrite: false`).
   - Keep circular halos (e.g. Celestial) rotating around the Z-axis only so they frame behind the head instead of slicing across the torso.
-- **Karaoke Word-Highlighted Subtitles**: Group words into 2–4 word phrases (split on punctuation, gaps `> 0.32s`, or `> 23` chars). Draw top (22%) and bottom (32%) vignettes and render the active phrase at `y = H * 0.79` inside a frosted pill (`rgba(6, 9, 16, 0.84)`, border `rgba(255, 226, 120, 0.35)`), uppercase `900 66px "Inter"`, **`2.15×` word spacing** (so `14px` `#05070C` strokes and `1.06×` active pops never kiss), high opacity (`min 0.86`):
+- **Karaoke Word-Highlighted Subtitles**: Group words into 2–4 word phrases (split on punctuation, gaps `> 0.32s`, or `> 23` chars). Draw top (22%) and bottom (32%) vignettes and render the active phrase at `y = H * 0.79` (`1517 px` — intentionally slightly below `ig-reel`'s `1440 px` generic talking-head rule to leave the 3D character center clear) inside a frosted pill (`rgba(6, 9, 16, 0.84)`, border `rgba(255, 226, 120, 0.35)`), uppercase `900 66px "Inter"`, **`2.15×` word spacing** (so `14px` `#05070C` strokes and `1.06×` active pops never kiss), high opacity (`min 0.86`):
   - Profanity / punch / stamp words (`FUCKING`, `SHIT`, `DAMN`, `GODDAMN`, `FAILED`, etc.): `#FF4757`
   - Villain / cosmic keywords: `#58FFAA`
   - Hero / climax keywords: `#FFE278`
   - Default words: `#FFFFFF`
 
-## 6-Act Structure (95–115 words, 34–42 s)
+## 6-Act Structure (90–115 words, 34–42 s)
 
 Blunt, energetic internet-commentary narration (casual profanity like "fucking", "shit", "damn" for emphasis; zero hate speech or slurs), written as exactly 6 sentences mapped cleanly to 6 acts:
 
@@ -49,7 +49,7 @@ Blunt, energetic internet-commentary narration (casual profanity like "fucking",
 
 ## Step-by-Step Pipeline (Single or Batch)
 
-### 1. Write Episodes (`batch/episode_scripts.json`)
+### 1. Write Episodes (`weeks/YYYY-MM-DD/scripts.json` or `batch/episode_scripts.json`)
 
 Add entries with `slug`, `title`, `hero`, `villain`, `watcher` (pick from the 17 builders in `batch/characters.js`: `ironman`, `doom`, `loki`, `thanos`, `celestial`, `strange`, `wanda`, `magneto`, `deadpool`, `wolverine`, `spidey`, `venom`, `ultron`, `hulk`, `thor`, `surfer`, `cap`), accent hex colors, `stamp` / `stampSub`, `keywordsHero`, `keywordsVillain`, and a 6-sentence `script`.
 
@@ -61,7 +61,7 @@ Run `python3 batch/prepare_batch_audio.py` (reads voice/rate/pitch from `prefs.j
 2. Transcribes with `large-v3-turbo` (`vad_filter=True`, `word_timestamps=True`, `ffmpeg` PCM decode).
 3. **Voice Audit #1**: Verifies word recall vs script (`≥ 94%`), strictly monotonic timestamps (`s < e`, zero overlaps), and valid `cues` ordering (`0 < t_act2 < t_act3 < t_act4 < t_failed < t_act5 < t_act6 < duration`).
 4. **Voice Audit #2 (Manual/Diff Check)**: Run a `difflib` diff of `words` against `script` — fix hyphen splits (`X-Men`, `Spider-Man`, `cover-up.`), proper nouns (`Vormir.`, `Doctor`), and tense accuracy (avoid global swaps that break past tense like `"flipped"` vs `"flips"`).
-5. Synthesizes the stereo dark minor drone, 120 BPM sub pulse, risers, whooshes, booms, and slams ducked beneath the voice, masters via `ffmpeg loudnorm=I=-14.5:TP=-1.5:LRA=11` to AAC 192 kbps stereo `48 kHz`, and verifies LUFS (`-14.0` to `-15.5`).
+5. Synthesizes the stereo dark minor drone, 120 BPM sub pulse, risers, whooshes, booms, and slams ducked beneath the voice, masters via two-pass `ffmpeg loudnorm=I=-14.5:TP=-1.5:LRA=11` to AAC 192 kbps stereo `48 kHz`, and verifies LUFS (`-14.0` to `-15.5`) + `true_peak_db` (`clipping: false`).
 
 ### 3. Pass 1 Visual QA (Before Rendering)
 
@@ -86,7 +86,7 @@ Verify every final MP4 (Pass 2):
 - `ffprobe`: `1080×1920`, `30/1`, `yuv420p`, stereo `aac`, duration matches `cues.duration` within `0.35s`, size `< 95 MB` (GitHub 100 MB per-file cap).
 - `ffmpeg -v error -i <mp4> -f null -`: `0` decode errors.
 - `ebur128`: integrated loudness `-14.0` to `-15.5 LUFS`.
-- Visually inspect `batch/qa/mp4_grid_part*.jpg` extracted straight from the encoded MP4s.
+- Visually inspect `mp4_grid_part*.jpg` (inside `--qa-dir`, default `batch/qa/`) extracted straight from the encoded MP4s.
 
 *(Optional 720p preview for fast review/Drive: `ffmpeg -y -i final.mp4 -vf scale=-2:720 -c:v libx264 -crf 28 -preset veryfast -c:a aac -b:a 96k preview.mp4`.)*
 

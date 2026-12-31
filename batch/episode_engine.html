@@ -21,7 +21,9 @@ const epSlug = params.get("ep");
 
 const manifestResp = await fetch("./episodes_manifest.json");
 const manifest = await manifestResp.json();
-const EP = manifest.find((x) => x.slug === epSlug) || manifest[0];
+const matchedEp = epSlug ? manifest.find((x) => x.slug === epSlug) : null;
+if (epSlug && !matchedEp) console.warn(`Unknown ?ep="${epSlug}", falling back to "${manifest[0].slug}".`);
+const EP = matchedEp || manifest[0];
 const CUES = EP.cues;
 const WORDS = EP.words;
 document.title = EP.title;
@@ -69,10 +71,12 @@ function classifyWordColor(raw) {
   if (["FUCKING", "SHIT", "DAMN", "GODDAMN", "FAILED", "COVERUP", "RIGGED", "DELETED", "BROKEN", "LEAKED", "TRAPPED", "NERFED", "EXPOSED", "LIED", "FUCK"].includes(clean)) {
     return { fill: "#FF4757", glow: "rgba(255, 71, 87, 0.85)" };
   }
-  if (VILLAIN_KW.has(clean) || ["DOOM", "DOOMS", "EMERALD", "MULTIVERSE", "VOID"].includes(clean)) {
+  if (VILLAIN_KW.has(clean)) return { fill: "#58FFAA", glow: "rgba(88, 255, 170, 0.82)" };
+  if (HERO_KW.has(clean)) return { fill: "#FFE278", glow: "rgba(255, 226, 120, 0.85)" };
+  if (["DOOM", "DOOMS", "EMERALD", "MULTIVERSE", "VOID"].includes(clean)) {
     return { fill: "#58FFAA", glow: "rgba(88, 255, 170, 0.82)" };
   }
-  if (HERO_KW.has(clean) || ["TONY", "TONYS", "SNAP", "SNAPPED", "INFINITY", "STONES", "ENDGAME", "BOARD", "SACRED"].includes(clean)) {
+  if (["SNAP", "SNAPPED", "INFINITY", "STONES", "ENDGAME", "BOARD", "SACRED"].includes(clean)) {
     return { fill: "#FFE278", glow: "rgba(255, 226, 120, 0.85)" };
   }
   return { fill: "#FFFFFF", glow: "rgba(255, 255, 255, 0.45)" };
@@ -547,6 +551,7 @@ stage.start((t, st) => {
     const u = clamp((t - CUES.t_act4) / Math.max(0.1, CUES.t_act5 - CUES.t_act4), 0, 1);
     const angle = lerp(0.56, -0.5, u), dist = lerp(9.9, 6.9, Easing.easeOutCubic(u)), cy = lerp(1.25, 3.15, u);
     watcher.position.y = 0.85 + Math.sin(t * 1.6) * 0.08;
+    if (watcher.userData.accentProp) watcher.userData.accentProp.rotation.z = t * 0.9;
     multiOrbs.forEach((o, i) => { const a = o.a0 + t * 0.36; o.mesh.position.set(Math.cos(a) * o.r, o.y0 + Math.sin(t * 1.7 + i) * 0.28, Math.sin(a) * o.r); });
     const df = t - CUES.t_failed;
     if (df >= 0) {
@@ -567,6 +572,8 @@ stage.start((t, st) => {
     const cy = lerp(1.9, 2.25, u) + Math.sin(u * Math.PI) * 0.35;
     shardCore.rotation.y = t * 0.65; shardEdge.rotation.z = -t * 0.55;
     spinFront.position.y = 0.25 + Math.sin(t * 2) * 0.06; spinBack.position.y = 0.25 + Math.sin(t * 2 + Math.PI) * 0.06;
+    if (spinFront.userData.accentProp) spinFront.userData.accentProp.rotation.z = t * 1.2;
+    if (spinBack.userData.accentProp) spinBack.userData.accentProp.rotation.z = t * 0.9;
     const crossDist = Math.abs(angle - Math.PI / 2);
     if (crossDist < 0.38) flashOverlay = (1 - crossDist / 0.38) * 0.58;
     sun.color.set("#FFFFFF"); sun.intensity = 2.6; hemi.intensity = 0.55; rim.color.set(angle < Math.PI / 2 ? EP.accentHero : EP.accentVillain);
@@ -584,6 +591,7 @@ stage.start((t, st) => {
       checkWave.scale.setScalar(1 + wp * 10.5); checkWave.material.opacity = (1 - wp) * 0.92;
     } else checkWave.material.opacity = 0;
     finaleChar.position.y = 0.45 + Math.sin(t * 1.5) * 0.08;
+    if (finaleChar.userData.accentProp) finaleChar.userData.accentProp.rotation.z = t * 0.9;
     sun.color.set("#FFE8B0"); sun.intensity = 2.8; hemi.intensity = 0.58; rim.color.set("#A855F7");
     camera.position.set(Math.sin(angle) * dist, cy, Math.cos(angle) * dist); camera.lookAt(0, 0.9, -0.6);
   }

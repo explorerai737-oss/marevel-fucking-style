@@ -11,7 +11,6 @@ Performs TWO audio/voice audits:
 
 import argparse
 import json
-import os
 import re
 import subprocess
 import sys
@@ -63,17 +62,20 @@ def split_sentences(script: str) -> list[str]:
 
 def map_sentence_starts(sentences: list[str], words: list[dict], dur: float) -> list[float]:
     """Align the 6 sentence start times sequentially against transcribed words."""
+    safe_dur = max(0.6, float(dur))
+    if not words:
+        return [round((i / 6.0) * safe_dur, 3) for i in range(6)]
     trans_norms = [norm_tok(w["w"]) for w in words]
     starts = [0.0]
     cursor = 0
-    for s_idx in range(1, len(sentences)):
+    for s_idx in range(1, min(len(sentences), 6)):
         sent_tokens = [norm_tok(x) for x in sentences[s_idx].split() if norm_tok(x)]
         head = sent_tokens[:3]
         prev_len = len([norm_tok(x) for x in sentences[s_idx - 1].split() if norm_tok(x)])
-        est = min(len(words) - 1, cursor + max(4, prev_len - 3))
+        est = min(len(words) - 1, cursor + max(1, prev_len - 3))
         best_i = est
         best_score = -1
-        lo = max(cursor + 3, est - 6)
+        lo = min(len(words) - 1, max(cursor + 1, est - 6))
         hi = min(len(words) - 1, est + 8)
         for i in range(lo, hi + 1):
             score = 0
@@ -89,11 +91,20 @@ def map_sentence_starts(sentences: list[str], words: list[dict], dur: float) -> 
         cursor = best_i
         starts.append(round(words[best_i]["s"], 3))
     while len(starts) < 6:
-        starts.append(round((len(starts) / 6.0) * dur, 3))
-    # Guarantee strictly increasing starts
+        starts.append(round((len(starts) / 6.0) * safe_dur, 3))
+    # Guarantee strictly increasing starts within [0, safe_dur)
+    min_gap = min(1.0, safe_dur / 8.0)
+    starts[0] = 0.0
     for i in range(1, 6):
-        if starts[i] <= starts[i - 1] + 1.0:
-            starts[i] = round(min(dur - (6 - i) * 1.2, starts[i - 1] + 3.0), 3)
+        max_allowed = safe_dur - (6 - i) * min_gap
+        lo_allowed = starts[i - 1] + min_gap
+        if starts[i] < lo_allowed:
+            starts[i] = round(min(max_allowed, max(lo_allowed, starts[i - 1] + min_gap)), 3)
+        elif starts[i] > max_allowed:
+            starts[i] = round(max_allowed, 3)
+    # Final fallback uniform spacing if extreme timestamps still collide
+    if any(starts[i] <= starts[i - 1] for i in range(1, 6)) or starts[-1] >= safe_dur:
+        return [round((i / 6.0) * safe_dur, 3) for i in range(6)]
     return starts[:6]
 
 
@@ -117,7 +128,6 @@ def find_word_time(words, needles, after=0.0, before=999.0, fallback=0.0):
 def check_script_match(script: str, words: list[dict]) -> dict:
     expected = [norm_tok(x) for x in script.split() if norm_tok(x)]
     actual = [norm_tok(w["w"]) for w in words if norm_tok(w["w"])]
-    exp_set = expected[:]
     matched = 0
     ai = 0
     # Greedy monotonic alignment to compute exact word recall
@@ -131,7 +141,10 @@ def check_script_match(script: str, words: list[dict]) -> dict:
             matched += 1
             ai = found + 1
     recall = matched / max(1, len(expected))
-    monotonic = all(words[i]["s"] <= words[i + 1]["s"] + 0.05 for i in range(len(words) - 1))
+    monotonic = all(
+        words[i]["s"] < words[i]["e"] and (i == 0 or words[i]["s"] >= words[i - 1]["s"] - 0.05)
+        for i in range(len(words))
+    )
     non_empty = len(words) >= 60 and all(bool(w["w"].strip()) for w in words)
     return {
         "expected_words": len(expected),
@@ -258,66 +271,93 @@ def mix_audio(vo_mp3: Path, cues: dict, out_aac: Path, ep_seed: int):
     add_boom(sfx, sr, cues["t_board"], 118.0, 26.0, 1.5, 0.64)
     add_slam(sfx, sr, cues["t_board"] + 0.02, gain=0.48, seed=ep_seed + 61)
 
-    fade_len = int(0.65 * sr)
+    fade_len = min(n, int(0.65 * sr))
     fade = np.ones(n, dtype=np.float64)
-    fade[-fade_len:] = np.linspace(1.0, 0.0, fade_len)
+    if fade_len > 0:
+        fade[-fade_len:] = np.linspace(1.0, 0.0, fade_len)
 
     vo_pad = np.zeros(n, dtype=np.float64)
     vo_pad[: min(len(vo), n)] = vo[: min(len(vo), n)]
-    vo_env = np.convolve(np.abs(vo_pad), np.ones(int(0.08 * sr)) / int(0.08 * sr), mode="same")
+    vo_env = np.convolve(np.abs(vo_pad), np.ones(max(1, int(0.08 * sr))) / max(1, int(0.08 * sr)), mode="same")
     duck = 1.0 - 0.34 * np.clip(vo_env * 8.0, 0.0, 1.0)
 
     left = vo_pad * 0.96 + (bed_l * 0.34 * duck + sfx * 0.45) * fade
     right = vo_pad * 0.96 + (bed_r * 0.34 * duck + sfx * 0.45) * fade
     stereo = np.stack([left, right], axis=1)
-    peak = float(np.max(np.abs(stereo)))
+    peak = float(np.max(np.abs(stereo))) if stereo.size else 0.0
     if peak > 0.95:
         stereo *= 0.95 / peak
 
-    with wave.open(str(mix_raw), "wb") as wf:
-        wf.setnchannels(2)
-        wf.setsampwidth(2)
-        wf.setframerate(sr)
-        wf.writeframes(np.clip(stereo * 32767.0, -32768, 32767).astype(np.int16).tobytes())
+    try:
+        with wave.open(str(mix_raw), "wb") as wf:
+            wf.setnchannels(2)
+            wf.setsampwidth(2)
+            wf.setframerate(sr)
+            wf.writeframes(np.clip(stereo * 32767.0, -32768, 32767).astype(np.int16).tobytes())
 
-    subprocess.run(
-        [
-            "ffmpeg", "-y", "-loglevel", "error", "-i", str(mix_raw),
-            "-af", "loudnorm=I=-14.5:TP=-1.5:LRA=11",
-            "-c:a", "aac", "-b:a", "192k", "-ar", "48000",
-            str(out_aac),
-        ],
-        check=True,
-    )
-    # Remove large intermediate wavs
-    vo_wav.unlink(missing_ok=True)
-    mix_raw.unlink(missing_ok=True)
+        # Two-pass loudnorm for tighter -14.5 LUFS / -1.5 dBTP accuracy; falls back to single-pass on parse failure
+        af_filter = "loudnorm=I=-14.5:TP=-1.5:LRA=11"
+        p1 = subprocess.run(
+            ["ffmpeg", "-y", "-i", str(mix_raw), "-af", f"{af_filter}:print_format=json", "-f", "null", "-"],
+            capture_output=True, text=True, check=False,
+        )
+        m_json = re.search(r"\{\s*\"input_i\".*?\}", p1.stderr, re.S) if p1.returncode == 0 else None
+        if m_json:
+            try:
+                stats = json.loads(m_json.group(0))
+                if all(k in stats and str(stats[k]).lower() not in ("inf", "-inf", "nan") for k in ("input_i", "input_tp", "input_lra", "input_thresh", "target_offset")):
+                    af_filter = (
+                        f"loudnorm=I=-14.5:TP=-1.5:LRA=11:linear=true:"
+                        f"measured_I={stats['input_i']}:measured_TP={stats['input_tp']}:"
+                        f"measured_LRA={stats['input_lra']}:measured_thresh={stats['input_thresh']}:"
+                        f"offset={stats['target_offset']}"
+                    )
+            except Exception:
+                pass
+
+        subprocess.run(
+            [
+                "ffmpeg", "-y", "-loglevel", "error", "-i", str(mix_raw),
+                "-af", af_filter,
+                "-c:a", "aac", "-b:a", "192k", "-ar", "48000",
+                str(out_aac),
+            ],
+            check=True,
+        )
+    finally:
+        vo_wav.unlink(missing_ok=True)
+        mix_raw.unlink(missing_ok=True)
 
 
 def measure_audio_qa(mix_aac: Path) -> dict:
     probe = subprocess.run(
         [
             "ffprobe", "-v", "error",
-            "-show_entries", "format=duration:stream=codec_name,sample_rate,channels",
+            "-show_entries", "format=duration:stream=codec_type,codec_name,sample_rate,channels,duration",
             "-of", "json", str(mix_aac),
         ],
         capture_output=True, text=True, check=True,
     )
     info = json.loads(probe.stdout)
     ebur = subprocess.run(
-        ["ffmpeg", "-i", str(mix_aac), "-af", "ebur128=framelog=verbose", "-f", "null", "-"],
+        ["ffmpeg", "-i", str(mix_aac), "-af", "ebur128=framelog=verbose:peak=true", "-f", "null", "-"],
         capture_output=True, text=True, check=True,
     )
     m_i = re.search(r"I:\s*(-?[\d.]+)\s*LUFS", ebur.stderr)
     m_lra = re.search(r"LRA:\s*([\d.]+)\s*LU", ebur.stderr)
-    st = info["streams"][0]
+    m_tp = re.search(r"Peak:\s*(-?[\d.]+)\s*dBFS", ebur.stderr)
+    st = next((s for s in info.get("streams", []) if s.get("codec_type") == "audio"), info["streams"][0])
+    dur_val = st.get("duration") or info["format"]["duration"]
+    true_peak = float(m_tp.group(1)) if m_tp else None
     return {
-        "duration": round(float(info["format"]["duration"]), 2),
+        "duration": round(float(dur_val), 2),
         "codec": st["codec_name"],
         "sample_rate": int(st["sample_rate"]),
         "channels": int(st["channels"]),
         "lufs": float(m_i.group(1)) if m_i else None,
         "lra": float(m_lra.group(1)) if m_lra else None,
+        "true_peak_db": true_peak,
+        "clipping": (true_peak >= -0.1) if true_peak is not None else False,
     }
 
 
@@ -374,7 +414,7 @@ def main():
         vo_dur = round(len(audio_16k) / 16000.0, 2)
         dur = round(vo_dur + 0.85, 2)
 
-        segments, info = model.transcribe(
+        segments, _ = model.transcribe(
             audio_16k, language="en", beam_size=5, word_timestamps=True, vad_filter=True
         )
         words = []

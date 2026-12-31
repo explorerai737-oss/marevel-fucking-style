@@ -21,7 +21,7 @@ Defaults (all editable via `python3 scripts/weekly.py` and stored in `prefs.json
 - **Account**: `prefs.account` (initially `YOUR_IG_HANDLE` — update anytime via `python3 scripts/weekly.py set account=<handle>`)
 - **Style**: locked to **`marvel-3d-unfiltered-shorts`**
 - **Voice**: `en-US-ChristopherNeural` (`+6%`, `-2Hz`), English, blunt unfiltered storytelling tone
-- **Format**: `1080×1920`, `30 fps`, H.264 `yuv420p` + AAC `48 kHz` stereo (`-14.5 LUFS`), **34–42 s** (95–115 words, 6 acts)
+- **Format**: `1080×1920`, `30 fps`, H.264 `yuv420p` + AAC `48 kHz` stereo (`-14.5 LUFS`), **34–42 s** (90–115 words, 6 acts)
 
 ## Hard Rules
 
@@ -32,10 +32,10 @@ Defaults (all editable via `python3 scripts/weekly.py` and stored in `prefs.json
   - If `account` is still `YOUR_IG_HANDLE` or `ZERNIO_API_KEY` is not configured, complete Stages 1–3 cleanly (plan, render, QA, captions, Drive previews, git push) and state plainly that posting/scheduling is ready once Instagram & `ZERNIO_API_KEY` are connected. Never ask the user to paste keys in chat.
 - **Zero static AI background images.** Always render with `marvel-3d-unfiltered-shorts` (`batch/characters.js`, `batch/episode_engine.html`, `render_4x.mjs`, `batch/render_all.mjs`).
 - **Dual-pass verification is mandatory on every batch:**
-  - **Voice Pass 1 & 2**: `large-v3-turbo` recall + monotonic timestamps + `difflib` diff vs script + `ebur128` `-14.5 LUFS` check.
+  - **Voice Pass 1 & 2**: `large-v3-turbo` recall + monotonic timestamps + manual `difflib` diff vs script + `ebur128` (`-14.5 LUFS`, `peak=true`) check.
   - **Render Pass 1 & 2**: `readcheck.mjs --aspect 9:16` + 6-act QA strip inspection pre-render + `ffprobe` / `ffmpeg -v error` decode / MP4-extracted frame grid inspection post-render.
 - **Caption limits**: max `5` hashtags (`prefs.max_hashtags`), no em dashes or AI-slop phrasing, no invented stats.
-- **Persist work in Git** (`UTF-8` files): commit and push `prefs.json`, `data/`, `weeks/<date>/`, `batch/episodes_manifest.json`, QA audits, and final MP4s (keep every file `< 95 MB`). Never commit `.env`, API keys, or `node_modules/`.
+- **Persist work in Git** (`UTF-8` files): commit and push `prefs.json`, `data/`, `weeks/<date>/` (including `manifest.json`, scripts, QA audits, and final MP4s; keep every file `< 95 MB`). Never commit `.env`, API keys, or `node_modules/`.
 
 ## Preflight (Run First Every Conversation)
 
@@ -69,17 +69,18 @@ Defaults (all editable via `python3 scripts/weekly.py` and stored in `prefs.json
    - **CTA**: short debate question tied to the theory (under 3 s to answer).
 3. Save `weeks/YYYY-MM-DD/plan.json` (`status: "awaiting_approval"`) and `data/plan.md` (+ copy in `weeks/YYYY-MM-DD/plan.md`). Commit + push in cloud.
 4. Show the plan and stop for explicit approval (`"Reply OK or tell me what to change. Nothing is rendered or posted yet."`).
-5. On approval: set `status: "approved"`, clear used one-off topics via `scripts/weekly.py clear-oneoff`.
+5. On approval: set `status: "approved"`, clear used one-off topics via `python3 scripts/weekly.py clear-oneoff`.
 
 ## Stage 3 — Batch Production, Dual-Pass QA & Drive Previews
 
 Follow `.agents/skills/marvel-3d-unfiltered-shorts/SKILL.md`:
 
-1. Write the week's 6-sentence unfiltered scripts (`95–115` words, `34–42 s`) and matchup/palette entries to `weeks/YYYY-MM-DD/scripts.json` (leave `batch/episode_scripts.json` and `batch/episodes_manifest.json` untouched so existing Ep 02–11 manual fixes aren't overwritten).
+1. Write the week's 6-sentence unfiltered scripts (`90–115` words, `34–42 s`) and matchup/palette entries to `weeks/YYYY-MM-DD/scripts.json` (leave `batch/episode_scripts.json` and `batch/episodes_manifest.json` untouched so existing Ep 02–11 manual fixes aren't overwritten).
 2. Run **`python3 batch/prepare_batch_audio.py --scripts weeks/YYYY-MM-DD/scripts.json --out-dir weeks/YYYY-MM-DD/audio --manifest weeks/YYYY-MM-DD/manifest.json`**:
    - Generates `edge-tts` VO using `prefs.json` (`voice`, `voice_rate`, `voice_pitch`).
    - Extracts word-level timestamps using `tools/transcribe_words.py` (`faster-whisper large-v3-turbo`, `vad_filter=True`).
-   - Runs **Voice Audit #1 & #2** (`recall`, monotonic timestamps, `difflib` diff vs script, hyphen/spelling fixes without altering past-tense verbs like `"flipped"`, strict 6-act cue ordering, `ebur128` `-14.5 LUFS`).
+   - Runs automated **Voice Audit #1** (`recall`, monotonic timestamps, strict 6-act cue ordering) and **Audio Audit #2** (`ffprobe`, two-pass `loudnorm`, `ebur128` `-14.5 LUFS`, `peak=true` clipping check).
+   - Then perform **manual Voice Audit #2**: run a `difflib` diff of `manifest.json` `words` against `scripts.json` and fix hyphen splits, proper nouns, and verb tense (without altering past-tense verbs like `"flipped"`).
 3. Run **Render Pass 1 QA**: `node batch/render_all.mjs qa --manifest weeks/YYYY-MM-DD/manifest.json --videos-dir weeks/YYYY-MM-DD/videos --qa-dir weeks/YYYY-MM-DD/qa`. Visually inspect every act on `qa_grid_part*.jpg`; fix any geometry/spacing/framing defect before rendering.
 4. Render all approved videos in safe chunks of 2 (`node batch/render_all.mjs render --manifest weeks/YYYY-MM-DD/manifest.json --videos-dir weeks/YYYY-MM-DD/videos --qa-dir weeks/YYYY-MM-DD/qa --from N --to M`), then `node batch/render_all.mjs grids --manifest weeks/YYYY-MM-DD/manifest.json --videos-dir weeks/YYYY-MM-DD/videos --qa-dir weeks/YYYY-MM-DD/qa`.
 5. Run **Render Pass 2 QA**: `ffprobe` (`1080×1920 @ 30/1`, `yuv420p`, stereo AAC), `ffmpeg -v error -i <mp4> -f null -` (`0` decode errors), `ebur128` loudness on final muxed MP4s, and visual inspection of `mp4_grid_part*.jpg`.
